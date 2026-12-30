@@ -27,9 +27,8 @@ from jax import Array
 
 from ..gaussian import fermions
 from ..transformations import ad_frame_params
-from ..vqs import FermionGaussian, SlaterKet
+from ..vqs import FermionGaussian, FermionMoments, SlaterKet
 from .kondo_parity import ParityKondoHamiltonian
-from .kondo_parity._common import _bath_moments
 
 
 @jax.tree_util.register_dataclass
@@ -119,12 +118,12 @@ class CavityKondoHamiltonian:
     def total_momentum_squared(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""$\langle \hat{P}_{\mathrm{e}}^2 \rangle$ from Wick's rule."""
         k = jnp.tile(self.k_vec, 2)
-        density, correlations = fermions.density_correlations(_bath_moments(state).Gamma_f)
+        density, correlations = fermions.density_correlations(FermionMoments.of(state).Gamma_f)
         return (k @ density) ** 2 + k @ correlations @ k
 
     def energy(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Variational energy in the sector $\sigma^x_{\mathrm{imp}}$."""
-        bath = _bath_moments(state)
+        bath = FermionMoments.of(state)
         return self.kondo.energy(bath) - self.gamma_cav * self.total_momentum_squared(bath)
 
     def momentum_spin_correlations(self, state: FermionGaussian | SlaterKet) -> Array:

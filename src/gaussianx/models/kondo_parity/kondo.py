@@ -13,10 +13,9 @@ from ... import lattice
 from ...gaussian import fermion_twist, fermions
 from ...operator.quadratic import one_body_matrix
 from ...transformations.parity import SpinParityDecoupling, TwoSpinParityDecoupling
-from ...vqs import FermionGaussian, SlaterKet
+from ...vqs import FermionGaussian, FermionMoments, SlaterKet
 from ._common import (
     SpinCorrelations,
-    _bath_moments,
     _double_occupancy,
     _exchange_correlations,
     _site_moments,
@@ -119,9 +118,9 @@ class ParityKondoHamiltonian:
 
         The components $\gamma = x, y, z$ are on the first axis.
         """
-        bath, L = _bath_moments(state), self.n_sites
+        bath, L = FermionMoments.of(state), self.n_sites
         spinors = jnp.kron(jnp.eye(2, dtype=orbitals.dtype), orbitals)
-        if bath.normal and self.mode == "spin_up":
+        if bath.orbitals is not None and self.mode == "spin_up":
             parity, twisted = fermion_twist.normal_parity_2pt(
                 bath.rho, jnp.arange(L, 2 * L), spinors.conj(), spinors
             )
@@ -133,7 +132,7 @@ class ParityKondoHamiltonian:
 
     def bath_energy(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Energy of the hopping, the interaction and the pairing source."""
-        bath, L = _bath_moments(state), self.n_sites
+        bath, L = FermionMoments.of(state), self.n_sites
         moments = _site_moments(bath.Gamma_f)
         double = _double_occupancy(*moments, pairing_only=self.bcs_only)
         return jnp.real(
@@ -149,7 +148,7 @@ class ParityKondoHamiltonian:
 
     def energy(self, state: FermionGaussian | SlaterKet) -> Array:
         r"""Exact variational energy $\langle U_P^\dagger H U_P \rangle_G$ in the sector $\sigma^x_{\mathrm{imp}}$."""
-        bath = _bath_moments(state)
+        bath = FermionMoments.of(state)
         return self.bath_energy(bath) + self.impurity_energy(bath)
 
     def impurity_mz(self, state: FermionGaussian | SlaterKet) -> Array:

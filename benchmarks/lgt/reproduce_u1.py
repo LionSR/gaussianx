@@ -1,555 +1,202 @@
-"""Reproduce 1+1D U(1) Schwinger Model static potential (Fig. 1) & dynamics (Figs. 2–3) of arXiv:1805.05190.
+r"""Figs. 1 to 3 of `arXiv:1805.05190`: string breaking in the Schwinger model with Gaussian states.
 
-Usage:
-    JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_u1.py
-    JAX_PLATFORMS=cpu .venv/bin/python -B benchmarks/lgt/reproduce_u1.py --plot-only
+    python benchmarks/lgt/reproduce_u1.py --workers 6      # compute the energies and evolutions
+    python benchmarks/lgt/reproduce_u1.py --stage collect  # write the tables and draw
+
+`README.md` explains the settings. Sites are counted from one, as in the paper. In Fig. 1 energies and masses are in
+units of the coupling, in Figs. 2 and 3 in units of the hopping.
 """
 
-from __future__ import annotations
-
-import argparse
-import csv
-import math
-import pathlib
-import time
+from copy import replace
+from math import pi, sqrt
+from pathlib import Path
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+import xarray as xr
 
-from gaussianx import driver, lattice, plotting
+from figures_1805 import draw_fig1, draw_fig2_3
+from gaussianx import driver, minimizers
+from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_arrays, run_cli
 from gaussianx.models import lgt
 from gaussianx.operator import Schwinger1D
 from gaussianx.results import SolveResult
-from gaussianx.vqs import FermionGaussian
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.transformations.gauge_1d import staggered_chain
+from gaussianx.vqs import SlaterKet
+from published_1805 import compare_curves, compare_maps, published
 
-OUT_DIR = pathlib.Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
 
 
-def _odd_endpoints(N: int, L_lat: int) -> tuple[int, int]:
-    """Centered 0-based (n1, n2) with n1 odd (1-based even) and n2 = n1 + L_lat even (1-based odd).
+def vacuum(H: Schwinger1D) -> SolveResult:
+    """The ground state without static charges."""
+    start = SlaterKet.fermi_sea(staggered_chain(H.N, H.eps, H.mass), H.N // 2)
+    return minimizers.minimize(H, start, tol=1e-10, max_steps=2000).checked()
 
-    Matches the Kogut–Susskind staggered placement of Buyens et al. (1509.00246) and
-    Sala et al. (1805.05190) where +Q sits on an even 1-based site and -Q on an odd 1-based site.
+
+def with_charges(H: Schwinger1D, Q: float, n1: int, n2: int) -> Schwinger1D:
+    """Add the static charges Q on the site `n1` and -Q on the site `n2`."""
+    return replace(H, q_ext=jnp.zeros(H.N).at[jnp.array([n1 - 1, n2 - 1])].set(jnp.array([Q, -Q])))
+
+
+# ---------------------------------------------------------------------------
+# Static potential, Fig. 1
+# ---------------------------------------------------------------------------
+
+
+@jax.jit
+def lowest(H: Schwinger1D, starts: SlaterKet) -> SolveResult:
+    return minimizers.minimize_multistart(H, starts, tol=1e-9, max_steps=2000)
+
+
+class Potential(Config):
+    """Energy of the static charges Q and -Q at all odd distances from `shortest` to `longest`."""
+
+    x: float  # 1 / (a g)**2 for the lattice spacing a and the coupling g
+    m: float
+    Q: float
+    N: int  # length of the chain
+    n1: int  # site of the charge Q
+    shortest: int = 1
+    longest: int = 149
+
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        H = Schwinger1D(self.N, sqrt(self.x) / 2, self.m, self.x**-0.25)
+        bare = vacuum(H)
+        distances, last, results = np.arange(self.shortest, self.longest + 1, 2), bare.value, []
+        for L in distances:
+            n1, n2 = self.n1, self.n1 + int(L)
+            screened = [lgt.u1_screened_charges(self.N, n1 - 1, n2 - 1, pairs) for pairs in range(1, int(self.Q) + 1)]
+            starts = jax.tree.map(lambda *kets: jnp.stack(kets), bare.value, last, *screened)
+            found = lowest(with_charges(H, self.Q, n1, n2), starts).checked()
+            last = found.value
+            results.append((found.objective - bare.objective, found.residual))
+        V, residual = map(np.array, zip(*results, strict=True))
+        return {"energy": bare.objective}, {"L": distances, "V": V, "residual": residual}
+
+
+POTENTIALS = {
+    # README.md explains how the lengths of the chains follow from the published lines.
+    "1a": [
+        Potential(x=100, m=0, Q=1, N=350, n1=100),
+        Potential(x=400, m=0, Q=1, N=440, n1=180, longest=91),
+        Potential(x=400, m=0, Q=1, N=510, n1=180, shortest=93, longest=151),
+        Potential(x=400, m=0, Q=1, N=600, n1=180, shortest=153, longest=241),
+        Potential(x=400, m=0, Q=1, N=700, n1=200, shortest=243, longest=299),
+    ],
+    "1b": [Potential(x=100, m=m, Q=1, N=350, n1=100) for m in (0.125, 0.25, 0.5, 0.75, 1, 2)],
+    "1c": [Potential(x=100, m=1, Q=Q, N=350, n1=100, longest=103) for Q in (1.75, 2.5, 3.25)],
+}
+
+
+def potentials(runs: dict[str, list[Run]]) -> pd.DataFrame:
+    """The curves of Fig. 1, with the distance L g in the column x.
+
+    In (a) y is the deviation of V / g from its value far apart in the continuum, else y = V / g.
     """
-    assert L_lat % 2 == 1, "Expect odd lattice separation L/a."
-    n1 = (N - L_lat) // 2
-    if n1 % 2 == 0:
-        n1 -= 1
-    n2 = n1 + L_lat
-    assert 0 <= n1 < n2 < N
-    return n1, n2
+    tables = []
+    for panel, group in runs.items():
+        for c, data in ((run.config, run.results()) for run in group):
+            name = {"1a": f"x = {c.x:g}", "1b": f"m/g = {c.m:g}", "1c": f"Q/g = {c.Q:g}"}[panel]
+            V = data["V"]
+            curve = {"x": data["L"] / sqrt(c.x), "y": abs(sqrt(pi) / 2 - V) if panel == "1a" else V}
+            solve = {"V": V, "N": c.N, "residual": data["residual"]}
+            tables.append(pd.DataFrame({"figure": panel, "curve": f"Gaussian, {name}", **curve, **solve}))
+    return pd.concat(tables)
 
 
-def _screened_u1_seed(vac_state: FermionGaussian, n1: int, n2: int, n_pairs: int) -> FermionGaussian:
-    """Create a screened-meson seed with `n_pairs` dynamical pairs screening +Q at n1 and -Q at n2."""
-    if n_pairs == 0:
-        return vac_state
-    N = vac_state.n_modes
-    occ = np.zeros(N, dtype=np.float64)
-    occ[0::2] = 1.0  # bare Dirac sea: odd 1-based (0-based even) occupied
-    # Remove `n_pairs` fermions from occupied (0-based even) sites nearest n1
-    even_sites = sorted([j for j in range(0, N, 2)], key=lambda j: abs(j - n1))
-    # Add `n_pairs` fermions on empty (0-based odd) sites nearest n2
-    odd_sites = sorted([j for j in range(1, N, 2)], key=lambda j: abs(j - n2))
-    for k in range(n_pairs):
-        occ[even_sites[k]] = 0.0
-        occ[odd_sites[k]] = 1.0
-    return FermionGaussian.from_density(jnp.asarray(np.diag(occ), dtype=jnp.float64))
+# ---------------------------------------------------------------------------
+# Electric flux in real time, Figs. 2 and 3
+# ---------------------------------------------------------------------------
+
+SITES, N1, N2 = 100, 40, 59
+PANELS = ["2a", "2b", "2c", "3a", "3b", "3c", "3d", "3e", "3f"]
 
 
-def _solve_u1_best(
-    H: Schwinger1D,
-    vac_state: FermionGaussian,
-    n1: int,
-    n2: int,
-    max_pairs: int,
-    prev_state: FermionGaussian | None = None,
-    tol: float = 1.0e-8,
-) -> SolveResult:
-    """Try string/continuation seed plus screened-meson seeds (k=0..max_pairs) to avoid hysteresis."""
-    candidates = [vac_state if prev_state is None else prev_state]
-    if prev_state is not None:
-        candidates.append(vac_state)
-    for k in range(1, max_pairs + 1):
-        candidates.append(_screened_u1_seed(vac_state, n1, n2, k))
+class Flux(Config):
+    """Electric flux of a string between the sites 40 and 59 of 100 until the time 30.
 
-    best = None
-    for seed in candidates:
-        res = lgt.solve_u1_ground(H, init=seed, tol=tol, max_steps=600)
-        if best is None or res.objective < best.objective:
-            best = res
-    assert best is not None
-    return best
+    The string ends at static charges in the vacuum, or a fermion moves from one of these sites to the other in the
+    vacuum or in the bare vacuum, the ground state without hopping.
+    """
 
+    string: Literal["static", "vacuum", "bare vacuum"]
+    m: float
+    g: float
+    steps: int  # in the time 0.1
 
-def compute_fig1() -> list[dict]:
-    """Compute Fig. 1 (a) massless, (b) massive Q/g=1, (c) partial breaking Q/g=1.75, 2.5, 3.25."""
-    rows: list[dict] = []
-    V_inf = math.sqrt(math.pi) / 2.0
-
-    # --- Panel (a): Massless Schwinger m/g = 0, Q/g = 1 at x = 100 and x = 400 ---
-    # Generous OBC margin (>= 4.8 Schwinger screening lengths xi = sqrt(pi*x) on each side)
-    for x, N, L_grid in [
-        (100.0, 320, sorted(set(list(range(1, 150, 4)) + list(range(45, 59, 2))))),
-        (400.0, 640, sorted(set(list(range(1, 302, 12)) + list(range(123, 145, 2))))),
-    ]:
-        t0 = time.perf_counter()
-        eps = 0.5 * math.sqrt(x)
-        g_eff = x ** (-0.25)
-        H_vac = Schwinger1D(N, jnp.asarray(eps), jnp.asarray(0.0), jnp.asarray(g_eff), kernel="obc")
-        res_vac = lgt.solve_u1_ground(H_vac, tol=1.0e-10, max_steps=600)
-        prev = res_vac.value
-        for L_lat in L_grid:
-            n1, n2 = _odd_endpoints(N, L_lat)
-            q_ext = jnp.zeros(N, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
-            H_q = Schwinger1D(
-                N, jnp.asarray(eps), jnp.asarray(0.0), jnp.asarray(g_eff), q_ext=q_ext, kernel="obc"
-            )
-            res_q = lgt.solve_u1_ground(H_q, init=prev, tol=1.0e-9, max_steps=500)
-            prev = res_q.value
-            Vq = res_q.objective - res_vac.objective
-            Lg = L_lat / math.sqrt(x)
-            delta = abs(V_inf - Vq)
-            delta_cont = V_inf * math.exp(-Lg / math.sqrt(math.pi))
-            rows.append(
-                {
-                    "panel": "a",
-                    "x": x,
-                    "N": N,
-                    "m_over_g": 0.0,
-                    "Q_over_g": 1.0,
-                    "L_lat": L_lat,
-                    "Lg": Lg,
-                    "V_over_g": Vq,
-                    "Delta": delta,
-                    "Delta_cont": delta_cont,
-                    "residual": res_q.residual,
-                }
-            )
-        print(
-            f"[Fig 1a] x={x:.0f} N={N} ({len(L_grid)} pts): vac E={res_vac.objective:.6f}, "
-            f"min Delta={min(r['Delta'] for r in rows if r['panel']=='a' and r['x']==x):.3e}, "
-            f"end Delta={rows[-1]['Delta']:.4e} ({time.perf_counter() - t0:.1f}s)",
-            flush=True,
-        )
-
-    # --- Panel (b): Massive Schwinger Q/g = 1, x = 100, m/g in {0.125, 0.25, 0.5, 0.75, 1.0, 2.0} ---
-    x_b = 100.0
-    eps_b = 0.5 * math.sqrt(x_b)
-    g_b = x_b ** (-0.25)
-    L_grid_b = sorted(set(list(range(1, 150, 6)) + list(range(33, 102, 4))))
-    for m_g in [0.125, 0.25, 0.5, 0.75, 1.0, 2.0]:
-        N_b = 300 if m_g <= 0.25 else 220
-        t0 = time.perf_counter()
-        H_vac = Schwinger1D(N_b, jnp.asarray(eps_b), jnp.asarray(m_g), jnp.asarray(g_b), kernel="obc")
-        res_vac = lgt.solve_u1_ground(H_vac, tol=1.0e-10, max_steps=600)
-        prev = res_vac.value
-        for L_lat in L_grid_b:
-            n1, n2 = _odd_endpoints(N_b, L_lat)
-            q_ext = jnp.zeros(N_b, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
-            H_q = Schwinger1D(
-                N_b, jnp.asarray(eps_b), jnp.asarray(m_g), jnp.asarray(g_b), q_ext=q_ext, kernel="obc"
-            )
-            res_q = _solve_u1_best(H_q, res_vac.value, n1, n2, max_pairs=1, prev_state=prev, tol=1.0e-8)
-            prev = res_q.value
-            Vq = res_q.objective - res_vac.objective
-            rows.append(
-                {
-                    "panel": "b",
-                    "x": x_b,
-                    "N": N_b,
-                    "m_over_g": m_g,
-                    "Q_over_g": 1.0,
-                    "L_lat": L_lat,
-                    "Lg": L_lat / math.sqrt(x_b),
-                    "V_over_g": Vq,
-                    "Delta": "",
-                    "Delta_cont": "",
-                    "residual": res_q.residual,
-                }
-            )
-        print(
-            f"[Fig 1b] m/g={m_g:5.3f} (N={N_b}): V({rows[-1]['Lg']:g})/g = {rows[-1]['V_over_g']:.5f} "
-            f"({time.perf_counter() - t0:.1f}s)",
-            flush=True,
-        )
-
-    # --- Panel (c): Partial string breaking m/g = 1, x = 100, Q/g in {1.75, 2.5, 3.25} ---
-    x_c, N_c = 100.0, 200
-    eps_c = 0.5 * math.sqrt(x_c)
-    g_c = x_c ** (-0.25)
-    H_vac_c = Schwinger1D(N_c, jnp.asarray(eps_c), jnp.asarray(1.0), jnp.asarray(g_c), kernel="obc")
-    res_vac_c = lgt.solve_u1_ground(H_vac_c, tol=1.0e-10, max_steps=600)
-    L_grid_c = list(range(3, 106, 4))
-    for Q_g in [1.75, 2.5, 3.25]:
-        t0 = time.perf_counter()
-        max_p = int(math.floor(Q_g))
-        prev = res_vac_c.value
-        for L_lat in L_grid_c:
-            n1, n2 = _odd_endpoints(N_c, L_lat)
-            q_ext = jnp.zeros(N_c, dtype=jnp.float64).at[n1].set(Q_g).at[n2].set(-Q_g)
-            H_q = Schwinger1D(
-                N_c, jnp.asarray(eps_c), jnp.asarray(1.0), jnp.asarray(g_c), q_ext=q_ext, kernel="obc"
-            )
-            res_q = _solve_u1_best(
-                H_q, res_vac_c.value, n1, n2, max_pairs=max_p, prev_state=prev, tol=1.0e-8
-            )
-            prev = res_q.value
-            Vq = res_q.objective - res_vac_c.objective
-            rows.append(
-                {
-                    "panel": "c",
-                    "x": x_c,
-                    "N": N_c,
-                    "m_over_g": 1.0,
-                    "Q_over_g": Q_g,
-                    "L_lat": L_lat,
-                    "Lg": L_lat / math.sqrt(x_c),
-                    "V_over_g": Vq,
-                    "Delta": "",
-                    "Delta_cont": "",
-                    "residual": res_q.residual,
-                }
-            )
-        print(
-            f"[Fig 1c] Q/g={Q_g:4.2f}: V({rows[-1]['Lg']:g})/g = {rows[-1]['V_over_g']:.5f} "
-            f"({time.perf_counter() - t0:.1f}s)",
-            flush=True,
-        )
-
-    csv_path = OUT_DIR / "fig1_u1_potential.csv"
-    fieldnames = [
-        "panel",
-        "x",
-        "N",
-        "m_over_g",
-        "Q_over_g",
-        "L_lat",
-        "Lg",
-        "V_over_g",
-        "Delta",
-        "Delta_cont",
-        "residual",
-    ]
-    write_rows(csv_path, rows, fieldnames)
-    return rows
-
-
-def compute_figs2_3() -> dict[str, np.ndarray]:
-    """Compute Figs. 2 & 3: N=100, eps=1, L/a=19, Q/g=1, t in [0, 30] across 3 (m, g) regimes."""
-    N = 100
-    n1, n2 = 39, 58  # 1-based sites 40 (even) and 59 (odd), L/a = 19 (links 40..58)
-    # Per-regime RK4 step sizes chosen well inside 2*sqrt(2)/span(h_f) so |dE| < 1e-8
-    regimes = [
-        ("m0_g0", 0.0, 0.0, 0.02, 1500, 5),      # dt_save = 0.1
-        ("m0.1_g1", 0.1, 1.0, 0.005, 6000, 20),  # dt_save = 0.1
-        ("m3_g3.5", 3.0, 3.5, 0.001, 30000, 100),  # dt_save = 0.1
-    ]
-    times = np.arange(0, 301) * 0.1
-    bare_vac = lgt.u1_bare_vacuum(N, dtype=jnp.float64)
-    bare_str = lgt.u1_string_seed(bare_vac, n1, n2)
-    q_static = jnp.zeros(N, dtype=jnp.float64).at[n1].set(1.0).at[n2].set(-1.0)
-
-    # Exact m=g=0 interacting vacuum = half-filled free-fermion hopping Fermi sea
-    vac_free = FermionGaussian.fermi_sea(lattice.open_chain_hopping(N, t=-1.0), N // 2)
-
-    data: dict[str, np.ndarray] = {"times": times}
-    rows: list[dict] = []
-
-    for tag, m_val, g_val, dt, n_steps, stride in regimes:
-        t0 = time.perf_counter()
-        H_free = Schwinger1D(
-            N, jnp.asarray(1.0), jnp.asarray(m_val), jnp.asarray(g_val), kernel="obc"
-        )
-        H_stat = Schwinger1D(
-            N,
-            jnp.asarray(1.0),
-            jnp.asarray(m_val),
-            jnp.asarray(g_val),
-            q_ext=q_static,
-            kernel="obc",
-        )
-        if m_val == 0.0 and g_val == 0.0:
-            vac_int = vac_free
+    def compute(self, run: Run) -> tuple[dict, dict]:
+        H = Schwinger1D(SITES, 1.0, self.m, self.g)
+        state = lgt.u1_bare_vacuum(SITES) if self.string == "bare vacuum" else vacuum(H).value
+        if self.string == "static":
+            H = with_charges(H, 1.0, N1, N2)
         else:
-            vac_int = lgt.solve_u1_ground(H_free, tol=1.0e-10, max_steps=600).value
-        int_str = lgt.u1_string_seed(vac_int, n1, n2)
+            state = lgt.u1_string(state, N1 - 1, N2 - 1)
 
-        def obs(st, h, _):
-            return h.electric_flux(st), h.energy(st)
+        def observe(state, H, initial):
+            return {"flux": H.electric_flux(state), "energy": H.energy(state)}
 
-        # Fig. 2: static string on interacting vacuum
-        _, (flux_stat, E_stat) = driver.RealTime(H_stat, vac_int, dt=dt).trajectory(n_steps, obs, stride=stride)
-        # Fig. 3(a-c): free string on interacting vacuum
-        _, (flux_int, E_int) = driver.RealTime(H_free, int_str, dt=dt).trajectory(n_steps, obs, stride=stride)
-        # Fig. 3(d-f): free string on bare vacuum (global quench)
-        _, (flux_bare, E_bare) = driver.RealTime(H_free, bare_str, dt=dt).trajectory(n_steps, obs, stride=stride)
-
-        f_stat = np.asarray(flux_stat)
-        f_int = np.asarray(flux_int)
-        f_bare = np.asarray(flux_bare)
-        data[f"static_{tag}"] = f_stat
-        data[f"free_int_{tag}"] = f_int
-        data[f"free_bare_{tag}"] = f_bare
-
-        e_drift_s = float(np.max(np.abs(np.asarray(E_stat) - float(E_stat[0]))))
-        e_drift_i = float(np.max(np.abs(np.asarray(E_int) - float(E_int[0]))))
-        e_drift_b = float(np.max(np.abs(np.asarray(E_bare) - float(E_bare[0]))))
-        print(
-            f"[Figs 2-3] ({tag}): max|L| static={np.max(np.abs(f_stat)):.4f}, "
-            f"free_int={np.max(np.abs(f_int)):.4f}, free_bare={np.max(np.abs(f_bare)):.5f} | "
-            f"dE=({e_drift_s:.1e}, {e_drift_i:.1e}, {e_drift_b:.1e}) | {time.perf_counter()-t0:.1f}s",
-            flush=True,
-        )
-
-        # Record CSV rows (every dt_save = 0.2 -> 151 time points x 99 links keeps CSV crisp & compact)
-        for ti in range(0, len(times), 2):
-            for link in range(N - 1):
-                rows.append(
-                    {
-                        "regime": tag,
-                        "m": m_val,
-                        "g": g_val,
-                        "t": f"{times[ti]:.2f}",
-                        "link": link + 1,
-                        "flux_static": f"{f_stat[ti, link]:.6f}",
-                        "flux_free_int": f"{f_int[ti, link]:.6f}",
-                        "flux_free_bare": f"{f_bare[ti, link]:.6f}",
-                    }
-                )
-
-    csv_path = OUT_DIR / "fig2_3_u1_dynamics.csv"
-    with csv_path.open("w", newline="") as f:
-        w = csv.DictWriter(
-            f,
-            fieldnames=[
-                "regime",
-                "m",
-                "g",
-                "t",
-                "link",
-                "flux_static",
-                "flux_free_int",
-                "flux_free_bare",
-            ],
-        )
-        w.writeheader()
-        w.writerows(rows)
-    return data
+        evolution = driver.RealTime(H, state, dt=0.1 / self.steps)
+        return {}, evolution.trajectory(300 * self.steps, observe, stride=self.steps)[1]
 
 
-def plot_fig1() -> None:
-    csv_path = OUT_DIR / "fig1_u1_potential.csv"
-    rows = read_rows(csv_path)
-
-    with plotting.style():
-        fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.35))
-
-        # Panel (a): massless Delta on log scale
-        ax = axes[0]
-        Lg_c = np.linspace(0.0, 15.0, 300)
-        V_inf = math.sqrt(math.pi) / 2.0
-        ax.semilogy(
-            Lg_c,
-            V_inf * np.exp(-Lg_c / math.sqrt(math.pi)),
-            color=plotting.INK,
-            lw=1.3,
-            label="Continuum",
-        )
-        for x_val, col, lbl in [
-            (100.0, plotting.RUST, r"Gauss ($x=100$)"),
-            (400.0, plotting.BLUE, r"Gauss ($x=400$)"),
-        ]:
-            sub = [r for r in rows if r["panel"] == "a" and abs(float(r["x"]) - x_val) < 1e-6]
-            lg = np.array([float(r["Lg"]) for r in sub])
-            dl = np.array([float(r["Delta"]) for r in sub])
-            ax.semilogy(lg, dl, color=col, lw=1.25, label=lbl)
-        ax.set_xlim(0, 15.1)
-        ax.set_ylim(1e-5, 1.2)
-        ax.set_xlabel(r"$L \cdot g$")
-        ax.set_ylabel(r"$\Delta = |V_Q(\infty) - V_Q(L)| / g$")
-        ax.set_title(r"(a) Massless $m/g=0,\; Q/g=1$")
-        ax.legend(loc="lower right", fontsize=7.5)
-
-        # Panel (b): massive Q/g = 1, x = 100
-        ax = axes[1]
-        masses = [0.125, 0.25, 0.5, 0.75, 1.0, 2.0]
-        colors_b = ["#176597", "#B54D22", "#C98A1A", "#6A4C93", "#2E7D32", "#4BA3C7"]
-        for m_g, col in zip(masses, colors_b):
-            sub = [r for r in rows if r["panel"] == "b" and abs(float(r["m_over_g"]) - m_g) < 1e-6]
-            lg = np.array([float(r["Lg"]) for r in sub])
-            vq = np.array([float(r["V_over_g"]) for r in sub])
-            ax.plot(lg, vq, color=col, lw=1.35, label=f"$m/g={m_g:g}$")
-        ax.set_xlim(0, 15)
-        ax.set_ylim(0, 5.8)
-        ax.set_xlabel(r"$L \cdot g$")
-        ax.set_ylabel(r"$V_Q(L)/g$")
-        ax.set_title(r"(b) Massive $Q/g=1,\; x=100$")
-        ax.legend(loc="upper left", fontsize=7.5, ncol=2)
-
-        # Panel (c): partial string breaking m/g = 1, x = 100
-        ax = axes[2]
-        for Q_g, col in [(1.75, plotting.BLUE), (2.5, plotting.RUST), (3.25, "#2E7D32")]:
-            sub = [r for r in rows if r["panel"] == "c" and abs(float(r["Q_over_g"]) - Q_g) < 1e-6]
-            lg = np.array([float(r["Lg"]) for r in sub])
-            vq = np.array([float(r["V_over_g"]) for r in sub])
-            ax.plot(lg, vq, color=col, lw=1.4, label=f"$Q/g={Q_g:g}$")
-        ax.set_xlim(0, 10.6)
-        ax.set_ylim(0, 14.2)
-        ax.set_xlabel(r"$L \cdot g$")
-        ax.set_ylabel(r"$V_Q(L)/g$")
-        ax.set_title(r"(c) Partial breaking $m/g=1,\; x=100$")
-        ax.legend(loc="lower right", fontsize=7.5)
-
-        plotting.savefig(
-            fig,
-            OUT_DIR / "fig1_u1_potential.pdf",
-            webp=OUT_DIR.parents[1] / "docs/assets/benchmarks/sala_2018_lgt/repro_fig1_u1_potential.webp",
-        )
-        plt.close(fig)
+FLUXES = [
+    Flux(string=string, m=m, g=g, steps=steps)
+    for string in ("static", "vacuum", "bare vacuum")
+    for m, g, steps in ((0, 0, 5), (0.1, 1, 20), (3, 3.5, 50))
+]
 
 
-def plot_figs2_3() -> None:
-    csv_path = OUT_DIR / "fig2_3_u1_dynamics.csv"
-    rows = read_rows(csv_path)
-
-    regimes = [
-        ("m0_g0", r"$m=0,\; g=0$"),
-        ("m0.1_g1", r"$m=0.1,\; g=1$"),
-        ("m3_g3.5", r"$m=3,\; g=3.5$"),
-    ]
-    panels = [
-        ("flux_static", "Fig. 2: Static string (int. vac.)"),
-        ("flux_free_int", "Fig. 3(a–c): Free string (int. vac.)"),
-        ("flux_free_bare", "Fig. 3(d–f): Free string (bare vac.)"),
-    ]
-    labels = [["(2a)", "(2b)", "(2c)"], ["(3a)", "(3b)", "(3c)"], ["(3d)", "(3e)", "(3f)"]]
-
-    with plotting.style():
-        fig, axes = plt.subplots(3, 3, figsize=(10.5, 8.2), sharex=True, sharey=True)
-        sc = plotting.signed_colors()
-        cmap = sc["cmap"]
-        im = None
-        for ci, (tag, col_title) in enumerate(regimes):
-            sub = [r for r in rows if r["regime"] == tag]
-            ts = sorted({float(r["t"]) for r in sub})
-            links = sorted({int(r["link"]) for r in sub})
-            t_idx = {t: i for i, t in enumerate(ts)}
-            l_idx = {lk: i for i, lk in enumerate(links)}
-            for ri, (field_key, row_desc) in enumerate(panels):
-                mat = np.zeros((len(links), len(ts)))
-                for r in sub:
-                    mat[l_idx[int(r["link"])], t_idx[float(r["t"])]] = float(r[field_key])
-                ax = axes[ri, ci]
-                im = ax.imshow(
-                    np.clip(mat, -1.0, 1.0),
-                    aspect="auto",
-                    origin="upper",
-                    extent=[ts[0], ts[-1], links[-1], links[0]],
-                    cmap=cmap,
-                    vmin=-1.0,
-                    vmax=1.0,
-                )
-                title = f"{labels[ri][ci]} {col_title}" if ri == 0 else labels[ri][ci]
-                ax.set_title(title, fontsize=9)
-                if ci == 0:
-                    ax.set_ylabel(f"{row_desc}\nlink $n$", fontsize=8)
-                if ri == 2:
-                    ax.set_xlabel(r"$t\varepsilon$")
-        cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.55, pad=0.015)
-        cbar.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savefig(fig, OUT_DIR / "fig2_3_u1_dynamics.pdf")
-        plt.close(fig)
-
-        # Standalone Fig. 2 (1x3 static string on interacting vacuum)
-        fig2, axes2 = plt.subplots(1, 3, figsize=(10.5, 3.15), sharex=True, sharey=True)
-        im2 = None
-        for ci, (tag, col_title) in enumerate(regimes):
-            sub = [r for r in rows if r["regime"] == tag]
-            ts = sorted({float(r["t"]) for r in sub})
-            links = sorted({int(r["link"]) for r in sub})
-            t_idx = {t: i for i, t in enumerate(ts)}
-            l_idx = {lk: i for i, lk in enumerate(links)}
-            mat = np.zeros((len(links), len(ts)))
-            for r in sub:
-                mat[l_idx[int(r["link"])], t_idx[float(r["t"])]] = float(r["flux_static"])
-            ax = axes2[ci]
-            im2 = ax.imshow(
-                np.clip(mat, -1.0, 1.0),
-                aspect="auto",
-                origin="upper",
-                extent=[ts[0], ts[-1], links[-1], links[0]],
-                cmap=cmap,
-                vmin=-1.0,
-                vmax=1.0,
-            )
-            ax.set_title(f"({chr(ord('a') + ci)}) {col_title}", fontsize=9.5)
-            ax.set_xlabel(r"$t\varepsilon$")
-            if ci == 0:
-                ax.set_ylabel(r"link $n$")
-        cbar2 = fig2.colorbar(im2, ax=axes2.ravel().tolist(), shrink=0.85, pad=0.015)
-        cbar2.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savefig(fig2, OUT_DIR / "fig2_u1_static_string.pdf")
-        plt.close(fig2)
-
-        # Standalone Fig. 3 (2x3 free string on interacting vs bare vacuum)
-        fig3, axes3 = plt.subplots(2, 3, figsize=(10.5, 5.75), sharex=True, sharey=True)
-        im3 = None
-        fig3_rows = [
-            ("flux_free_int", "Interacting vac.\nlink $n$", ["(a)", "(b)", "(c)"]),
-            ("flux_free_bare", "Bare vac.\nlink $n$", ["(d)", "(e)", "(f)"]),
-        ]
-        for ci, (tag, col_title) in enumerate(regimes):
-            sub = [r for r in rows if r["regime"] == tag]
-            ts = sorted({float(r["t"]) for r in sub})
-            links = sorted({int(r["link"]) for r in sub})
-            t_idx = {t: i for i, t in enumerate(ts)}
-            l_idx = {lk: i for i, lk in enumerate(links)}
-            for ri, (field_key, ylabel_txt, row_labels) in enumerate(fig3_rows):
-                mat = np.zeros((len(links), len(ts)))
-                for r in sub:
-                    mat[l_idx[int(r["link"])], t_idx[float(r["t"])]] = float(r[field_key])
-                ax = axes3[ri, ci]
-                im3 = ax.imshow(
-                    np.clip(mat, -1.0, 1.0),
-                    aspect="auto",
-                    origin="upper",
-                    extent=[ts[0], ts[-1], links[-1], links[0]],
-                    cmap=cmap,
-                    vmin=-1.0,
-                    vmax=1.0,
-                )
-                ax.set_title(
-                    f"{row_labels[ci]} {col_title}" if ri == 0 else row_labels[ci], fontsize=9.5
-                )
-                if ci == 0:
-                    ax.set_ylabel(ylabel_txt, fontsize=8.5)
-                if ri == 1:
-                    ax.set_xlabel(r"$t\varepsilon$")
-        cbar3 = fig3.colorbar(im3, ax=axes3.ravel().tolist(), shrink=0.72, pad=0.015)
-        cbar3.set_label(r"$\langle L_n \rangle$ (clamped to $[-1, 1]$)")
-        plotting.savefig(fig3, OUT_DIR / "fig3_u1_free_string.pdf")
-        plt.close(fig3)
+def fluxes(runs: list[Run]) -> xr.Dataset:
+    configs, data = [run.config for run in runs], [run.results() for run in runs]
+    flux = np.array([values["flux"] for values in data], np.float32)
+    return xr.Dataset(
+        {
+            "flux": (("panel", "time", "link"), flux, {"long_name": "electric flux <L_n>"}),
+            "energy": (("panel", "time"), np.array([values["energy"] for values in data]), {"units": "epsilon"}),
+        },
+        {
+            "panel": PANELS,
+            "string": ("panel", [config.string for config in configs], {"long_name": "ends or background"}),
+            "time": ("time", np.arange(301) / 10, {"units": "1/epsilon"}),
+            "link": ("link", np.arange(1, SITES), {"long_name": "number of the site to the left"}),
+            "m": ("panel", [config.m for config in configs], {"units": "epsilon"}),
+            "g": ("panel", [config.g for config in configs], {"units": "epsilon"}),
+        },
+    )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--plot-only", action="store_true")
-    parser.add_argument("--figs23-only", action="store_true")
-    args = parser.parse_args()
-    with jax.enable_x64():
-        t_all = time.perf_counter()
-        if not args.plot_only:
-            if not args.figs23_only:
-                compute_fig1()
-            compute_figs2_3()
-        plot_fig1()
-        plot_figs2_3()
-        print(f"All U(1) Schwinger outputs complete in {time.perf_counter() - t_all:.1f}s.")
+# ---------------------------------------------------------------------------
+
+
+def agreement() -> pd.DataFrame:
+    """Differences from the published curves of Fig. 1 and maps of Figs. 2 and 3.
+
+    The published colors end at -1 and 1, so our flux is cut there.
+    """
+    flux = read_arrays(DATA / "fig2_3.nc")["flux"].clip(-1, 1)
+    return pd.concat([compare_curves(pd.read_csv(DATA / "fig1.csv")), compare_maps(flux, [(0, 30)])])
+
+
+FILES = {
+    "fig1.csv": (POTENTIALS, potentials),
+    "fig2_3.nc": (FLUXES, fluxes),
+    "agreement_u1.csv": (None, agreement),
+}
+
+
+def plot() -> None:
+    draw_fig1(pd.read_csv(DATA / "fig1.csv"), published(), HERE / "fig1_u1_potential.pdf")
+    draw_fig2_3(read_arrays(DATA / "fig2_3.nc")["flux"], HERE / "fig2_3_u1_dynamics.pdf")
+
+
+def main(options: SweepOptions) -> None:
+    make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(SweepOptions, main)

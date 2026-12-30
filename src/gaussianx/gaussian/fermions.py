@@ -285,6 +285,39 @@ def spin_moments(Gamma_f: Array) -> tuple[Array, Array]:
     return mean, (cov + cov.mT) * 0.5 + mean[..., :, None] * mean[..., None, :]
 
 
+def spin_correlations(Gamma_f: Array) -> Array:
+    r"""$\langle \mathbf{S}_x \cdot \mathbf{S}_y \rangle$ for all pairs of sites, in the $(\downarrow, \uparrow)$ basis.
+
+    From $\sum_{st} c_{xs}^\dagger c_{xt} c_{yt}^\dagger c_{ys} = 2 \mathbf{S}_x \cdot \mathbf{S}_y + \frac12 n_x n_y$,
+    with $C_{xs,yt} = \langle c_{xs}^\dagger c_{yt} \rangle$ and $F_{xs,yt} = \langle c_{xs} c_{yt} \rangle$, Wick's
+    rule adds
+
+    $$
+    \frac{3}{4} \delta_{xy} n_x + \frac{1}{4} \sum_{st} \big(|C_{xs,yt}|^2 + |F_{xs,yt}|^2\big)
+    - \frac{1}{2} \Big|\sum_s C_{xs,ys}\Big|^2 - \frac{1}{2} |F_{x\downarrow,y\uparrow} - F_{x\uparrow,y\downarrow}|^2
+    $$
+
+    to the product $\langle \mathbf{S}_x \rangle \cdot \langle \mathbf{S}_y \rangle$ of the mean spins. The result has
+    the shape `(..., V, V)` for `V` sites.
+    """
+    v = Gamma_f.shape[-1] // 4
+    normal, pairs = (
+        x.reshape(*x.shape[:-2], 2, v, 2, v) for x in (Gamma_f[..., 2 * v :, 2 * v :], Gamma_f[..., : 2 * v, 2 * v :])
+    )
+
+    def square(z):
+        return z.real**2 + z.imag**2
+
+    onsite = jnp.einsum("...sxtx->...stx", normal)
+    n = jnp.einsum("...ssx->...x", onsite).real
+    products = 0.5 * jnp.einsum("...stx,...tsy->...xy", onsite, onsite).real
+    products -= 0.25 * n[..., :, None] * n[..., None, :]
+    products += 0.75 * n[..., None] * jnp.eye(v, dtype=n.dtype)
+    products += 0.25 * (square(normal) + square(pairs)).sum(axis=(-4, -2))
+    products -= 0.5 * square(jnp.einsum("...sxsy->...xy", normal))
+    return products - 0.5 * square(pairs[..., 0, :, 1, :] - pairs[..., 1, :, 0, :])
+
+
 def spin_exchange_wick(
     G: Array, J: Array, *, active_sites: Array | None = None
 ) -> Array:
@@ -590,6 +623,7 @@ __all__ = [
     "slater_norm_step",
     "small_unitary_rotation",
     "spin_block_orbitals",
+    "spin_correlations",
     "spin_exchange_wick",
     "symmetrize_nambu_covariance",
     "thermal_covariance",
