@@ -144,7 +144,7 @@ def test_more_packets_follow_the_exact_dimer_trajectory():
     spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=3.0, gamma=1.0)
     dt, n_steps = 2e-3, 1000
     dZ_conj = vt.sample_heterodyne_noise(jax.random.PRNGKey(21), n_steps, 2, dt)
-    exact = vt.exact_fock_dimer_sse(spec, n_cut=16, dt=dt, dZ_conj=dZ_conj, stride=10)
+    exact = vt.exact_fock_sse(spec, n_cut=16, dt=dt, dZ_conj=dZ_conj, stride=10)
 
     def errors(n_components):
         state = vt.MultiGaussianWavefunction.vacuum(2, n_components=n_components, seed=5)
@@ -168,32 +168,45 @@ def test_more_packets_follow_the_exact_dimer_trajectory():
     assert entropy_four < min(1e-2, 0.6 * entropy_one)
 
 
-def _qutip_dimer(n_cut):
-    """QuTiP and the two annihilation operators with `n_cut` levels per site."""
+def _qutip_modes(n_modes, n_cut):
+    """QuTiP and the annihilation operators of `n_modes` sites with `n_cut` levels each."""
     qutip = pytest.importorskip("qutip")
-    a, one = qutip.destroy(n_cut), qutip.qeye(n_cut)
-    return qutip, [qutip.tensor(a, one), qutip.tensor(one, a)]
+    one = [qutip.qeye(n_cut)] * n_modes
+    return qutip, [qutip.tensor(*one[:i], qutip.destroy(n_cut), *one[i + 1 :]) for i in range(n_modes)]
 
 
-def test_exact_trajectories_average_to_the_lindblad_steady_state():
-    # The two agree at every cutoff, so a small one is enough.
-    n_cut, n_traj = 6, 256
-    qutip, a = _qutip_dimer(n_cut)
-    spec = vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0)
-    rho = qutip.steadystate(*spec.lindblad_operators(a))
-    expected = qutip.expect(0.5 * (a[0] - a[1]).dag() * (a[0] - a[1]), rho)
-    keys = jax.random.split(jax.random.PRNGKey(99), (1, n_traj))
-    averages = vt.exact_fock_dimer_steady(
-        [spec.F], keys, spec=spec, n_cut=n_cut, dt=5e-3, t_tot=20.0, t_obs=0.2, burn_blk=40
-    )[0, :, 0]
-    error = jnp.std(averages) / math.sqrt(n_traj)
+@pytest.mark.parametrize(
+    ("spec", "n_cut"),
+    [
+        (vt.DrivenBoseHubbardSpec.dimer(U=2.0, J=-2.5, Delta=-1.4, F=2.5, gamma=1.0), 6),
+        (vt.DrivenBoseHubbardSpec.chain_1d(3, U=1.0, zJ=-2.5, Delta=-1.4, F=2.5, gamma=1.0), 3),
+    ],
+)
+def test_exact_references_reach_the_lindblad_steady_state(spec, n_cut):
+    # They agree at every cutoff, so a small one is enough.
+    qutip, a = _qutip_modes(spec.n_modes, n_cut)
+    steady = qutip.steadystate(*spec.lindblad_operators(a))
+    staggered = sum(sign * x for sign, x in zip(spec.sublattice_signs, a)) / math.sqrt(spec.n_modes)
+    expected = qutip.expect(staggered.dag() * staggered, steady)
+
+    rho, n_pi = vt.exact_fock_lindblad(spec, n_cut=n_cut, dt=0.02, n_steps=3000, stride=3000)
+    assert_allclose(rho, steady.full(), rtol=0, atol=1e-9)
+    assert_allclose(n_pi, [expected], rtol=0, atol=1e-9)
+
+    @jax.vmap
+    def average(key):
+        noise = vt.sample_heterodyne_noise(key, 4000, spec.n_modes, 5e-3)
+        return jnp.mean(vt.exact_fock_sse(spec, n_cut=n_cut, dt=5e-3, dZ_conj=noise, stride=40)[0][40:])
+
+    averages = jax.jit(average)(jax.random.split(jax.random.PRNGKey(99), 256))
+    error = jnp.std(averages) / math.sqrt(averages.size)
     assert error < 0.05 * expected
     assert abs(jnp.mean(averages) - expected) < 3.5 * error
 
 
 def test_linear_dimer_steady_state_is_coherent():
     r"""At $U = 0$ both sites hold the coherent state $\alpha = F / (\Delta + J + i\gamma/2)$."""
-    qutip, a = _qutip_dimer(8)
+    qutip, a = _qutip_modes(2, 8)
     spec = vt.DrivenBoseHubbardSpec.dimer(U=0.0, J=-0.7, Delta=-1.4, F=0.4, gamma=1.0)
     rho = qutip.steadystate(*spec.lindblad_operators(a))
     alpha = spec.F / (spec.Delta + spec.J + 0.5j * spec.gamma)
