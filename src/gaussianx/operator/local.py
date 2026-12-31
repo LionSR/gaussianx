@@ -137,21 +137,43 @@ class Kinetic:
     $\nabla_af(x)=\frac{d}{d\epsilon}f(\mathrm{move}(x,\epsilon e_a))|_0$ with one weight per direction
     $e_a$. The default moves along the coordinates of an array. On a group manifold `move`
     multiplies the links by $\exp(i\epsilon_aT_a)$, and equal weights give the Casimir operator.
+
+    By default the derivatives of every intermediate result along all directions are stored at once. `batch` limits the
+    number of directions that are treated together. This saves memory and gives the same value up to roundoff.
     """
 
     weights: Array
     move: Callable[[Array, Array], Array] = field(default=jnp.add, metadata={"static": True})
+    batch: int | None = field(default=None, metadata={"static": True})
     hermitian: ClassVar[bool] = True
 
     def local(self, state: Any, x: Array) -> Array:
         """Local value at `x`."""
         weights = self.weights.ravel()
+        size = weights.size
 
         def log_kernel(step):
             return state.log_kernel(self.move(x, step.reshape(self.weights.shape)), x) + 0j
 
-        _, slope, curvature = forward_laplacian(log_kernel, jnp.zeros_like(weights), weights)
-        return -(curvature + jnp.sum(weights * slope**2))
+        def along(f, w):
+            _, slope, curvature = forward_laplacian(f, jnp.zeros_like(w), w)
+            return curvature + jnp.sum(w * slope**2)
+
+        if self.batch is None or self.batch >= size:
+            return -along(log_kernel, weights)
+        # Rows of zeros fill the last batch and add nothing.
+        count = -(-size // self.batch)
+        fill = count * self.batch - size
+        directions = jnp.eye(size + fill, size, dtype=weights.dtype).reshape(count, self.batch, size)
+        w = jnp.pad(weights, (0, fill)).reshape(count, self.batch)
+
+        # Without the checkpoint, a derivative of the value would store the intermediate results of all batches.
+        @jax.checkpoint
+        def part(v):
+            rows, w = v
+            return along(lambda e: log_kernel(e @ rows), w)
+
+        return -jnp.sum(jax.lax.map(part, (directions, w)))
 
 
 def local_value(operators: tuple, state: Any, x: Array) -> Array:
