@@ -9,6 +9,7 @@ Run from the repository root::
 A name after `--figures` is that of a data file in `data/`. `--stage plot` only draws the figures.
 """
 
+from functools import partial
 from pathlib import Path
 
 from compare import Exact, exact_comparison
@@ -16,8 +17,7 @@ import compute_2108_figures as single
 import compute_figS6_and_fig2 as scans
 from plot_2108_figures import FIGURES
 
-from gaussianx import plotting
-from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import SweepOptions, draw_figures, make_files, run_cli
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
@@ -70,14 +70,8 @@ def files() -> dict[str, tuple]:
     }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_{name}.pdf", webp=ASSETS / f"repro_{name}.webp", close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_{}.pdf", ASSETS / "repro_{}.webp")
     make_files(files(), DATA, options, root=HERE / "runs", plot=plot)
 
 

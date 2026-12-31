@@ -9,6 +9,7 @@ times in units of $1/J$. The figure numbers are those of the long paper, `1705.0
 """
 
 from collections.abc import Callable
+from functools import partial
 from math import exp, sqrt
 from pathlib import Path
 from typing import Literal
@@ -20,8 +21,7 @@ import pandas as pd
 import xarray as xr
 
 from figures_1705 import FIGURES
-from gaussianx import plotting
-from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import SweepOptions, draw_figures, make_files, read_data, run_cli
 from gaussianx.models import structured_bath as sb
 from gaussianx.observable import resolvent, spectra
 
@@ -359,14 +359,8 @@ class Options(SweepOptions):
     stage: Literal["run", "collect", "plot"] = "collect"  # everything is fast, and no run is kept
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_{name}.pdf", webp=ASSETS / f"repro_{name}.webp", close=True)
-
-
 def main(options: Options) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_{}.pdf", ASSETS / "repro_{}.webp")
     make_files(FILES, DATA, options, plot=plot)
 
 

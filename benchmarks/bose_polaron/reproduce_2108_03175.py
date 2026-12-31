@@ -16,6 +16,7 @@ which is not computed here.
 from collections.abc import Sequence
 from copy import replace
 import math
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -25,8 +26,7 @@ import pandas as pd
 import xarray as xr
 from figures_2108 import FIGURES
 
-from gaussianx import plotting
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, run_cli
 from gaussianx.models import bose_polaron as bp
 
 HERE = Path(__file__).resolve().parent
@@ -168,14 +168,8 @@ def files() -> dict[str, tuple]:
     }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        pdf, webp = HERE / f"fig_2108_{name}.pdf", ASSETS / f"repro_2108_fig{name}.webp"
-        plotting.savefig(draw(*(read_data(DATA / source) for source in sources)), pdf, webp=webp, close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "fig_2108_{}.pdf", ASSETS / "repro_2108_fig{}.webp")
     make_files(files(), DATA, options, root=HERE / "runs", plot=plot)
 
 

@@ -10,6 +10,7 @@ site, and fillings are per spin.
 """
 
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -20,8 +21,8 @@ import xarray as xr
 from contourpy import contour_generator
 
 from figures_1707 import FIGURES, LEVELS, MAPS, PANELS, lower_phase, samples
-from gaussianx import minimizers, plotting
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, records, run_cli
+from gaussianx import minimizers
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, read_data, records, run_cli
 from gaussianx.experiment.digitize import polyline_distance
 from gaussianx.models import holstein
 from gaussianx.models.holstein import branch
@@ -254,13 +255,8 @@ FILES = {
 }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, file) in FIGURES.items():
-        plotting.savefig(draw(read_data(HERE / file)), HERE / f"repro_1707_{name}.pdf")
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, HERE, HERE / "repro_1707_{}.pdf")
     make_files(FILES, HERE, options, root=HERE / "runs", plot=plot)
 
 

@@ -30,9 +30,9 @@ import numpy as np
 import xarray as xr
 from figures_1904 import FIGURES
 
-from gaussianx import dynamics, lattice, minimizers, plotting
+from gaussianx import dynamics, lattice, minimizers
 from gaussianx.driver import RealTime
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, replace, run_cli, stacked
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, replace, run_cli, stacked
 from gaussianx.models import anderson_holstein as ah
 from gaussianx.models import kondo_parity as kp
 from gaussianx.vqs import NonGaussian
@@ -415,14 +415,9 @@ def files(full: bool) -> dict[str, tuple]:
     return {f"fig{number}.nc": (runs, with_source(number, make)) for number, (runs, make) in figures.items()}
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, source) in FIGURES.items():
-        pdf, webp = HERE / f"fig_1904_{name}.pdf", ASSETS / f"repro_1904_fig{name}.webp"
-        plotting.savefig(draw(read_data(DATA / source, as_dict=True)), pdf, webp=webp, close=True)
-
-
 def main(options: Options) -> None:
+    pdf, webp = HERE / "fig_1904_{}.pdf", ASSETS / "repro_1904_fig{}.webp"
+    plot = partial(draw_figures, FIGURES, DATA, pdf, webp, as_dict=True)
     make_files(files(options.profile == "full"), DATA, options, root=HERE / "runs", plot=plot)
 
 

@@ -13,6 +13,7 @@ the evolution reaches at the time `inf`.
 """
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -23,8 +24,8 @@ import xarray as xr
 from contourpy import contour_generator
 
 from figures_1707 import EQUILIBRIUM
-from gaussianx import driver, minimizers, operator, plotting, vqs
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx import driver, minimizers, operator, vqs
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, read_data, run_cli
 from gaussianx.experiment.digitize import polyline_distance
 from gaussianx.models import impurity
 from gaussianx.results import SolveResult
@@ -223,14 +224,8 @@ FILES = {
 }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in EQUILIBRIUM.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_1707_{name}.pdf", close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, EQUILIBRIUM, DATA, HERE / "repro_1707_{}.pdf")
     make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 

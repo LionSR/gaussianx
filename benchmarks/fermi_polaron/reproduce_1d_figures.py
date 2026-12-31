@@ -25,8 +25,7 @@ from figures_2008 import FIGURES, MASS_MOMENTUM, PROBE_POSITION
 from jax import Array
 from jax.tree_util import Partial
 
-from gaussianx import plotting
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, run_cli
 from gaussianx.models import fermi_polaron as fp
 from gaussianx.observable import spectra
 from gaussianx.vqs import SlaterKet
@@ -342,14 +341,8 @@ def files() -> dict[str, tuple]:
     }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        pdf, webp = HERE / f"repro_2008_{name}.pdf", ASSETS / f"repro_2008_{name}.webp"
-        plotting.savefig(draw(*(read_data(DATA / source) for source in sources)), pdf, webp=webp, close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_2008_{}.pdf", ASSETS / "repro_2008_{}.webp")
     make_files(files(), DATA, options, root=HERE / "runs", plot=plot)
 
 

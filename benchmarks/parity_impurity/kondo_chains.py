@@ -10,6 +10,7 @@ $J$ and the density of states at the Fermi energy.
 
 import math
 from collections.abc import Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +19,9 @@ import jax.numpy as jnp
 import numpy as np
 import xarray as xr
 
-from gaussianx import lattice, minimizers, plotting
+from gaussianx import lattice, minimizers
 from gaussianx.driver import RealTime
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, stacked
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, stacked
 from gaussianx.models import kondo_parity as kp
 
 HERE = Path(__file__).parent
@@ -201,16 +202,6 @@ def log_fit(x: Sequence[float], y: Sequence[float]) -> dict[str, float]:
 
 
 def make(paper: str, files: Mapping[str, tuple], figures: Mapping[str, tuple], options: SweepOptions) -> None:
-    """Make the `files` of `data_<paper>/` with `gaussianx.experiment.make_files`, and the figures.
-
-    `figures` holds the function that draws a figure, and the names of the files that it takes.
-    """
-    data = HERE / f"data_{paper}"
-
-    @plotting.style()
-    def plot() -> None:
-        for name, (draw, *sources) in figures.items():
-            pdf, webp = HERE / f"fig_{paper}_{name}.pdf", ASSETS / f"repro_{paper}_fig{name}.webp"
-            plotting.savefig(draw(*(read_data(data / source) for source in sources)), pdf, webp=webp, close=True)
-
-    make_files(files, data, options, root=HERE / "runs", plot=plot)
+    """Make the `files` of `data_<paper>/` with `make_files`, and the `figures` with `draw_figures`."""
+    data, pdf, webp = HERE / f"data_{paper}", HERE / f"fig_{paper}_{{}}.pdf", ASSETS / f"repro_{paper}_fig{{}}.webp"
+    make_files(files, data, options, root=HERE / "runs", plot=partial(draw_figures, figures, data, pdf, webp))

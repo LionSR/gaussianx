@@ -10,6 +10,7 @@ paper: a manifold that is Kähler only in one of two planes, and the excitations
 import math
 from copy import replace
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -23,7 +24,7 @@ from scipy.integrate import cumulative_simpson
 from scipy.interpolate import CubicSpline
 
 from gaussianx import driver, fock, minimizers, operator, plotting, vqs
-from gaussianx.experiment import SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import SweepOptions, draw_figures, make_files, read_data, run_cli
 from gaussianx.experiment.digitize import polyline_distance
 from gaussianx.geometry import PhasedState, TangentGeometry, project_flow
 from gaussianx.observable import spectra, tangent
@@ -362,14 +363,8 @@ class Options(SweepOptions):
     stage: Literal["run", "collect", "plot"] = "collect"  # everything is fast, and no run is kept
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(HERE / source) for source in sources))
-        plotting.savefig(fig, HERE / f"{name}.pdf", webp=ASSETS / f"repro_{name}.webp", close=True)
-
-
 def main(options: Options) -> None:
+    plot = partial(draw_figures, FIGURES, HERE, HERE / "{}.pdf", ASSETS / "repro_{}.webp")
     make_files(FILES, HERE, options, plot=plot)
 
 

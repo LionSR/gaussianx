@@ -177,6 +177,14 @@ def _run_bargmann_recurrence(
     return c
 
 
+def _require(space: FockSpace, kind: type, owner: str, n_modes: int | None = None) -> None:
+    """Raise an error unless a space has the kind and the number of modes that a state or transformation needs."""
+    if not isinstance(space, kind):
+        raise TypeError(f"{owner} requires {kind.__name__}, got {type(space).__name__}.")
+    if n_modes is not None and space.n_modes != n_modes:
+        raise ValueError(f"{owner} has {n_modes} modes, incompatible with {kind.__name__}({space.n_modes}).")
+
+
 # ---------------------------------------------------------------------------
 # Boson Gaussian & Coherent lifting (exact position-wavefunction gauge)
 # ---------------------------------------------------------------------------
@@ -521,8 +529,6 @@ def _normal_sector_density_jvp(space, primals, tangents):
 def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     n = state.n_modes
     k = state.n_occ
-    if space.n_modes != n:
-        raise ValueError(f"SlaterKet has {n} modes, incompatible with FermionFock({space.n_modes}).")
     vec_k = _slater_fixed_k_vector(state.orbitals, n, k)
     if space.is_full:
         out = jnp.zeros((space.dim,), dtype=vec_k.dtype)
@@ -544,10 +550,6 @@ def _lift_spin_slater(state: SpinSlater, space: FermionFock) -> Array:
     n_s = int(state.down.shape[0])
     k_dn = int(state.down.shape[1])
     k_up = int(state.up.shape[1])
-    if space.n_modes != 2 * n_s:
-        raise ValueError(
-            f"SpinSlater has {n_s} sites (2*N={2 * n_s} modes), incompatible with FermionFock({space.n_modes})."
-        )
     if space.is_spin_sector:
         sp = space.as_spin_sector()
         if (sp.n_dn, sp.n_up) != (k_dn, k_up):
@@ -587,8 +589,6 @@ def _apply_pair_exponential_to_vacuum(Z: Array, space: FermionFock) -> Array:
 def _lift_hfb_ket(state: HFBKet, space: FermionFock) -> Array:
     r"""Exact canonical Robledo-gauge `HFBKet` lifting (both non-singular and singular Bloch–Messiah SVD)."""
     n = state.n_modes
-    if space.n_modes != n:
-        raise ValueError(f"HFBKet has {n} modes, incompatible with FermionFock({space.n_modes}).")
     if not space.is_full:
         raise ValueError("HFBKet (paired state) requires full FermionFock(n_modes).")
 
@@ -664,10 +664,6 @@ def _lift_fermion_gaussian_ket(state: FermionGaussian, space: FermionFock) -> Ar
     r"""Lift pure `FermionGaussian` via unique ground state of parent BdG $H = \frac{1}{2} C^\dagger (2\Gamma_f - I) C$."""
     G = jnp.asarray(state.Gamma_f, dtype=jnp.complex128)
     n = state.n_modes
-    if space.n_modes != n:
-        raise ValueError(
-            f"FermionGaussian has {n} modes, incompatible with FermionFock({space.n_modes})."
-        )
     if float(jnp.max(jnp.abs(G @ G - G))) > 1e-4:
         raise ValueError(
             "FermionGaussian is mixed (Gamma_f^2 != Gamma_f); use density_matrix() or "
@@ -686,11 +682,6 @@ def _lift_fermion_gaussian_ket(state: FermionGaussian, space: FermionFock) -> Ar
 def _lift_fermion_gaussian_rho(state: FermionGaussian, space: FermionFock) -> Array:
     r"""Lift pure or thermal `FermionGaussian` via exact $\rho_G = Z^{-1} \exp(-\frac{1}{2} C^\dagger \Omega_f C)$."""
     G = jnp.asarray(state.Gamma_f, dtype=jnp.complex128)
-    n = state.n_modes
-    if space.n_modes != n:
-        raise ValueError(
-            f"FermionGaussian has {n} modes, incompatible with FermionFock({space.n_modes})."
-        )
     if float(jnp.max(jnp.abs(G @ G - G))) <= 1e-8:
         psi = _lift_fermion_gaussian_ket(state, space)
         return jnp.outer(psi, psi.conj())
@@ -726,8 +717,7 @@ def _find_spin_bath_axes(
     label: str,
 ) -> tuple[int, int]:
     """Locate the unique `(spin_axis, bath_axis)` pair in a `ProductSpace`."""
-    if not isinstance(space, ProductSpace):
-        raise TypeError(f"{label} requires ProductSpace, got {type(space).__name__}.")
+    _require(space, ProductSpace, label)
     s_axes = [i for i, f in enumerate(space.factors) if isinstance(f, SpinFock)]
     b_axes = [i for i, f in enumerate(space.factors) if isinstance(f, bath_types)]
     if len(s_axes) != 1 or len(b_axes) != 1:
@@ -870,14 +860,7 @@ def _apply_controlled_boson_weyl(
     f_dims = space.factor_dims
 
     def apply_ket(psi: Array, dag: bool) -> Array:
-        # Move (f_ax, b_ax) to the trailing two axes for clean vmap over fermion configs
-        other_axes = [i for i in range(len(f_dims)) if i not in (f_ax, b_ax)]
-        perm = other_axes + [f_ax, b_ax]
-        inv_perm = [0] * len(f_dims)
-        for pos, ax in enumerate(perm):
-            inv_perm[ax] = pos
-
-        psi_t = jnp.transpose(psi.astype(jnp.complex128).reshape(f_dims), perm)
+        psi_t = jnp.moveaxis(psi.astype(jnp.complex128).reshape(f_dims), (f_ax, b_ax), (-2, -1))
         prefix = psi_t.shape[:-2]
         d_f, d_b = psi_t.shape[-2], psi_t.shape[-1]
         flat = psi_t.reshape(-1, d_f, d_b)
@@ -891,7 +874,7 @@ def _apply_controlled_boson_weyl(
         # vmap over fermion basis index f
         out_f = jax.vmap(apply_one_f, in_axes=(1, 0, 0), out_axes=1)(flat, cx_all, cp_all)
         out_t = out_f.reshape(*prefix, d_f, d_b)
-        return jnp.transpose(out_t, inv_perm).reshape(-1)
+        return jnp.moveaxis(out_t, (-2, -1), (f_ax, b_ax)).reshape(-1)
 
     return _apply_ket_as_op(apply_ket, vec_or_rho, dagger)
 
@@ -913,12 +896,7 @@ def _apply_spin_parity_unitary(
     P_c = jnp.asarray(P_diag, dtype=jnp.complex128)
 
     def apply_ket(psi: Array, dag: bool) -> Array:
-        other_axes = [i for i in range(len(f_dims)) if i not in (spin_ax, bath_ax)]
-        perm = other_axes + [spin_ax, bath_ax]
-        inv_perm = [0] * len(f_dims)
-        for pos, ax in enumerate(perm):
-            inv_perm[ax] = pos
-        t = jnp.transpose(psi.astype(jnp.complex128).reshape(f_dims), perm)
+        t = jnp.moveaxis(psi.astype(jnp.complex128).reshape(f_dims), (spin_ax, bath_ax), (-2, -1))
         p_eff = P_c.conj() if dag else P_c
         sgn = -1.0 if dag else 1.0
         # i * sigma_y = [[0, 1], [-1, 0]]:
@@ -928,7 +906,7 @@ def _apply_spin_parity_unitary(
         o0 = inv_s2 * (v0 + sgn * p_eff * v1)
         o1 = inv_s2 * (v1 - sgn * p_eff * v0)
         out = jnp.stack((o0, o1), axis=-2)
-        return jnp.transpose(out, inv_perm).reshape(-1)
+        return jnp.moveaxis(out, (-2, -1), (spin_ax, bath_ax)).reshape(-1)
 
     return _apply_ket_as_op(apply_ket, vec_or_rho, dagger)
 
@@ -1040,10 +1018,7 @@ def apply_transformation(
             return _apply_ket_as_op(apply_local_ket, vec_or_rho, dagger)
 
         if U.group == "so2n":
-            if not isinstance(fspace, FermionFock):
-                raise TypeError(
-                    f"LocalRotation(group='so2n') requires FermionFock, got {type(fspace).__name__}."
-                )
+            _require(fspace, FermionFock, "LocalRotation(group='so2n')")
             O1 = np.asarray(U.params, dtype=np.float64)
             if np.linalg.det(O1) < 0.0:
                 raise ValueError("Matrix in LocalRotation(group='so2n') must have det = +1 (SO(2N)).")
@@ -1062,10 +1037,7 @@ def apply_transformation(
             return _apply_ket_as_op(lambda v, _: U_mat @ v, vec_or_rho, dagger)
 
         if U.group == "sp2n":
-            if not isinstance(fspace, BosonFock):
-                raise TypeError(
-                    f"LocalRotation(group='sp2n') requires BosonFock, got {type(fspace).__name__}."
-                )
+            _require(fspace, BosonFock, "LocalRotation(group='sp2n')")
             S = np.asarray(U.params, dtype=np.float64)
             n2 = S.shape[0]
             n = n2 // 2
@@ -1133,20 +1105,17 @@ def apply_transformation(
         return _apply_ket_as_op(lambda v, _: f_diag * v, vec_or_rho, dagger)
 
     if isinstance(U, LangFirsov):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(f"LangFirsov requires ProductSpace, got {type(fspace).__name__}.")
+        _require(fspace, ProductSpace, "LangFirsov")
         Wx = jnp.asarray(U.lam, dtype=jnp.float64)
         Wp = jnp.zeros_like(Wx)
         return _apply_controlled_boson_weyl(vec_or_rho, fspace, Wx, Wp, dagger=dagger)
 
     if isinstance(U, WeylLangFirsov):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(f"WeylLangFirsov requires ProductSpace, got {type(fspace).__name__}.")
+        _require(fspace, ProductSpace, "WeylLangFirsov")
         return _apply_controlled_boson_weyl(vec_or_rho, fspace, U.W_x, U.W_p, dagger=dagger)
 
     if isinstance(U, ControlledWeyl):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(f"{type(U).__name__} requires ProductSpace, got {type(fspace).__name__}.")
+        _require(fspace, ProductSpace, type(U).__name__)
         _, f_ax = _find_bose_fermi_axes(fspace)
         occupations = _as_fock_space(fspace.factors[f_ax]).occupations
         # U = exp(i R^T w C) = exp(i (p^T w_p - x^T (-w_x)) C)
@@ -1202,10 +1171,7 @@ def apply_transformation(
         return _apply_spin_parity_unitary(vec_or_rho, fspace, s_ax, f_ax, P_diag, dagger=dagger)
 
     if isinstance(U, TwoSpinParityDecoupling):
-        if not isinstance(fspace, ProductSpace):
-            raise TypeError(
-                f"TwoSpinParityDecoupling requires ProductSpace((SpinFock(2), FermionFock(2*N))), got {type(fspace).__name__}."
-            )
+        _require(fspace, ProductSpace, "TwoSpinParityDecoupling")
         return _apply_two_spin_parity_decoupling(vec_or_rho, fspace, dagger=dagger)
 
     raise TypeError(f"Unsupported transformation type {type(U).__name__} in apply_transformation.")
@@ -1311,16 +1277,13 @@ def state_vector(
             raise ValueError(f"State array of size {v.size} does not match space dim {dim}.")
         psi = v
     elif isinstance(state, Coherent):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"Coherent requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "Coherent")
         psi = _lift_coherent_ket(state.Delta_R, 0.0, fspace)
     elif isinstance(state, BosonGaussian):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"BosonGaussian requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "BosonGaussian")
         psi = _lift_boson_pure_ket(state.Delta_R, state.Gamma_b, 0.0, fspace)
     elif isinstance(state, BosonKet):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"BosonKet requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "BosonKet")
         if isinstance(state.state, Coherent):
             psi = _lift_coherent_ket(state.state.Delta_R, state.phase, fspace)
         elif isinstance(state.state, BosonGaussian):
@@ -1328,24 +1291,19 @@ def state_vector(
         else:
             raise TypeError(f"Unsupported BosonKet inner state {type(state.state).__name__}.")
     elif isinstance(state, BlochBosonGaussian):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"BlochBosonGaussian requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "BlochBosonGaussian")
         psi = state_vector(state.to_real_space(), fspace, normalize=False, n_quad=n_quad)
     elif isinstance(state, FermionGaussian):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"FermionGaussian requires FermionFock, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "FermionGaussian", state.n_modes)
         psi = _lift_fermion_gaussian_ket(state, fspace)
     elif isinstance(state, SlaterKet):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"SlaterKet requires FermionFock, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "SlaterKet", state.n_modes)
         psi = _lift_slater_ket(state, fspace)
     elif isinstance(state, SpinSlater):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"SpinSlater requires FermionFock or SpinSectorSpace, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "SpinSlater", 2 * len(state.down))
         psi = _lift_spin_slater(state, fspace)
     elif isinstance(state, HFBKet):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"HFBKet requires FermionFock, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "HFBKet", state.n_modes)
         psi = _lift_hfb_ket(state, fspace)
     elif isinstance(state, GaussianSum):
         c = jnp.asarray(state.coeffs)
@@ -1366,8 +1324,7 @@ def state_vector(
             "to_fock(..., return_density_matrix=True)."
         )
     elif isinstance(state, SpinCoherent):
-        if not isinstance(fspace, SpinFock):
-            raise TypeError(f"SpinCoherent requires SpinFock, got {type(fspace).__name__}.")
+        _require(fspace, SpinFock, "SpinCoherent")
         if state.q.shape[0] != fspace.n_sites or int(round(2 * state.spin + 1)) != fspace.local_dim:
             raise ValueError("SpinCoherent size/spin does not match SpinFock.")
         kets = su2.su2_coherent_ket(state.su2_matrices(), state.spin)  # (N, 2S+1)
@@ -1383,20 +1340,17 @@ def state_vector(
                 "Thermal SUnCoherent (lam is not None) is mixed; use density_matrix() or "
                 "to_fock(..., return_density_matrix=True)."
             )
-        if not isinstance(fspace, SpinFock):
-            raise TypeError(f"SUnCoherent requires SpinFock, got {type(fspace).__name__}.")
+        _require(fspace, SpinFock, "SUnCoherent")
         if state.u.shape[0] != fspace.n_sites or state.u.shape[1] != fspace.local_dim:
             raise ValueError("SUnCoherent shape does not match SpinFock.")
         psi = _kron_list([state.u[k, :, 0] for k in range(fspace.n_sites)])
     elif isinstance(state, ClusterState):
-        if not isinstance(fspace, SpinFock):
-            raise TypeError(f"ClusterState requires SpinFock, got {type(fspace).__name__}.")
+        _require(fspace, SpinFock, "ClusterState")
         if state.psi.shape[0] != fspace.n_sites or state.psi.shape[1] != fspace.local_dim:
             raise ValueError("ClusterState shape does not match SpinFock.")
         psi = _kron_list([state.psi[c] for c in range(fspace.n_sites)])
     elif isinstance(state, ExactKet):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"ExactKet requires FermionFock or SpinSectorSpace, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "ExactKet")
         sp_in = state.space
         if fspace.is_spin_sector:
             sp_t = fspace.as_spin_sector()
@@ -1476,16 +1430,13 @@ def density_matrix(
                 raise ValueError(f"State array shape {arr.shape} incompatible with dim {dim}.")
             rho = jnp.outer(v, v.conj())
     elif isinstance(state, BosonGaussian):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"BosonGaussian requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "BosonGaussian")
         rho = _lift_boson_thermal_rho(state.Delta_R, state.Gamma_b, fspace)
     elif isinstance(state, BlochBosonGaussian):
-        if not isinstance(fspace, BosonFock):
-            raise TypeError(f"BlochBosonGaussian requires BosonFock, got {type(fspace).__name__}.")
+        _require(fspace, BosonFock, "BlochBosonGaussian")
         rho = density_matrix(state.to_real_space(), fspace, normalize=False, n_quad=n_quad)
     elif isinstance(state, FermionGaussian):
-        if not isinstance(fspace, FermionFock):
-            raise TypeError(f"FermionGaussian requires FermionFock, got {type(fspace).__name__}.")
+        _require(fspace, FermionFock, "FermionGaussian", state.n_modes)
         rho = _lift_fermion_gaussian_rho(state, fspace)
     elif isinstance(state, GaussianMixture):
         p = state.probabilities
@@ -1494,8 +1445,7 @@ def density_matrix(
             psi_a = state_vector(state.branch(a), space, normalize=True, n_quad=n_quad)
             rho = rho + p[a] * jnp.outer(psi_a, psi_a.conj())
     elif isinstance(state, ThermalSpinCoherent):
-        if not isinstance(fspace, SpinFock):
-            raise TypeError(f"ThermalSpinCoherent requires SpinFock, got {type(fspace).__name__}.")
+        _require(fspace, SpinFock, "ThermalSpinCoherent")
         d = int(fspace.local_dim)
         if state.q.shape[0] != fspace.n_sites or int(round(2 * state.spin + 1)) != d:
             raise ValueError("ThermalSpinCoherent size/spin does not match SpinFock.")
@@ -1504,8 +1454,7 @@ def density_matrix(
         weights = jax.nn.softmax(state.lam[:, None] * ms[None, :], axis=-1)
         rho = _product_mixed_spin_rho(u_s, weights, fspace.n_sites)
     elif isinstance(state, SUnCoherent) and state.lam is not None:
-        if not isinstance(fspace, SpinFock):
-            raise TypeError(f"SUnCoherent requires SpinFock, got {type(fspace).__name__}.")
+        _require(fspace, SpinFock, "SUnCoherent")
         weights = jax.nn.softmax(state.lam, axis=-1)
         rho = _product_mixed_spin_rho(state.u, weights, fspace.n_sites)
     elif isinstance(state, (ProductGaussian, ProductState)):
