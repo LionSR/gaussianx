@@ -1,11 +1,40 @@
-r"""Can all three panels of Fig. 2 of 1305.4577v2 be origin averages?
+r"""Can the three panels of Fig. 2 of `arXiv:1305.4577` be averages over the site x?
 
-For a line of ten sites write Q and M for the sum and the difference
-of the two spin populations. Its mean square charge is determined by
-the mean square of M and the sum of ten opposite-spin correlations.
-The nine off-site terms are accessible if the points (1,2), ..., (1,10)
-label sites relative to the site (1,1). A separate nearest-neighbour
-inequality tests the interpretation as displacement vectors.
+No. The published points contradict two inequalities, which hold for the averages $C$, $S$ and $A$ over all 100 sites
+in every state. Let $n_x=n_{x\uparrow}+n_{x\downarrow}$, $m_x=n_{x\uparrow}-n_{x\downarrow}$ and $\rho=N/100$, where
+$N$ is the mean number of fermions. Since $m_x^2=n_x-2n_{x\uparrow}n_{x\downarrow}$, we have $C(0)\le\rho$ and
+$A(0)=[\rho-C(0)]/2$.
+
+**The labels (1,2), ..., (1,10) of panel (c) are sites.** Then the panel shows the nine other sites on the line of the
+site (1,1). Let $Q_b$ and $M_b$ be the sums of $n_x$ and of $m_x$ over the ten sites of line $b$. Because
+$Q_b^2-M_b^2=4N_{b\uparrow}N_{b\downarrow}$,
+
+$$
+\frac1{100}\sum_b\langle Q_b^2\rangle
+=\frac1{100}\sum_b\langle M_b^2\rangle+4\sum_{y=1}^9A(0,y)+2[\rho-C(0)],\qquad
+\frac1{100}\sum_b\langle M_b^2\rangle=\frac1{10}\sum_{a=0}^9S(2\pi a/10,0).
+$$
+
+For an integer $Q$ and an integer $k$ the product $(Q-k)(Q-k-1)$ is not negative. With $k=9$ and $\rho=0.98$ the left
+side is at least $19\rho-9=9.62$, while the points allow at most 7.19 on the right. With $k=8$ and $\rho\ge C(0)$ the
+sum of the first two terms on the right is at least $17C(0)-7.2$, whatever the number of particles. For lines in the
+other direction $\sum_xC(x,0)$ takes the place of the mean of $S$.
+
+**The labels are displacements.** Then the last one is $e=(1,0)$ because of the periodic boundaries. With the average
+$G=\langle n_xn_{x+e}\rangle$,
+
+$$
+C(e)+4A(e)=G+2[A(e)-A(-e)].
+$$
+
+Here $2[A(e)-A(-e)]$ is the average of $m_x(n_{x+e}-1)-(n_x-1)m_{x+e}$. With $\vert n_x-1\vert=1-m_x^2$ its modulus is
+at most $2[1-C(0)]$. Expanding $(n_x-1)(n_{x+e}-1)\ge-\frac12[(n_x-1)^2+(n_{x+e}-1)^2]$ gives $G\ge2\rho+C(0)-2$, and
+$n_x\ge m_x^2$, where $m_x^2$ is 0 or 1, gives $G\ge2C(0)-1$. The left side is therefore at least $2\rho+3C(0)-4$ and
+at least $4C(0)-3$.
+
+The published points enter with all reading errors in favour of agreement. As a check, the averages of the stored
+states satisfy both inequalities. In a product state with alternating spins the averages satisfy them with equality,
+and the values at a single site with spin down violate them.
 """
 
 from __future__ import annotations

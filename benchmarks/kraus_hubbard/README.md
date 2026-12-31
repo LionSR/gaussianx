@@ -19,8 +19,7 @@ python benchmarks/kraus_hubbard/compare_equilibrium.py
 python benchmarks/kraus_hubbard/free_shell.py
 python benchmarks/kraus_hubbard/compare_maps.py
 python benchmarks/kraus_hubbard/reproduce_1005_5284.py --plot-only
-python benchmarks/kraus_hubbard/reproduce_1305_4577.py --correlations-only
-python benchmarks/kraus_hubbard/reproduce_1305_4577.py --plot-only
+python benchmarks/kraus_hubbard/reproduce_1305_4577.py --stage plot
 python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage plot
 ```
 
@@ -1719,247 +1718,129 @@ with one electron at each site. This state has $\overline C=1$ and
 violates the bound. Its energy is zero, above the free ground energy
 $-159.554175t$.
 
-## Quartets
+## Quartet states of the Hubbard model (arXiv:1305.4577)
 
-[Kraus, Lewenstein and Cirac](https://arxiv.org/abs/1305.4577v2) give
-three rows of energies for 100 sites. At fixed particle number the difference
-between Eq. (84) and the unshifted interaction is $-UN/2+25U$. Both conventions
-are evaluated. The [results of the search](1305_4577_starts.csv) include
-96 Gaussian and 72 quartet starts, with number and spin diagnostics.
-Select states at the printed $N$ before comparing [Table I](1305_4577_table1.csv)
-or examining the [spin and density paths](1305_4577_fig2_comparison.csv).
-The fitted real-space profile determines the spin axis for the reciprocal-space test.
-
-### The atomic limit of the quartet Hamiltonian
-
-Take $t=0$ in [Eq. (76)](https://arxiv.org/pdf/1305.4577v2#page=14).
-On one quartet let $Q^\dagger=a_1^\dagger a_2^\dagger a_3^\dagger a_4^\dagger$.
-For real $U$, the operator $U(Q^\dagger+Q)$ exchanges the vacuum and
-the full state with amplitude $U$. It kills the other fourteen basis
-states. Thus the spectrum on one quartet is $-|U|,0,|U|$, with
-multiplicities $1,14,1$ for $U\ne0$. The ground vector is
+This section repeats Table I and Fig. 2 of C. V. Kraus, M. Lewenstein and J. I. Cirac, _Phys. Rev. A_ **88**, 022335 (2013), [arXiv:1305.4577v2](https://arxiv.org/abs/1305.4577v2). The paper looks for the ground state of the Hubbard model on a periodic square lattice of 10×10 sites with equal numbers of up and down spins,
 
 $$
- \frac{|\Omega\rangle-\mathrm{sgn}(U)Q^\dagger|\Omega\rangle}{\sqrt{2}}.
+H=-\sum_{\langle x,y\rangle,\sigma}\left(a^\dagger_{x\sigma}a_{y\sigma}+a^\dagger_{y\sigma}a_{x\sigma}\right)+U\sum_xn_{x\uparrow}n_{x\downarrow}+\mu\sum_{x,\sigma}n_{x\sigma},
 $$
 
-This is a state of the form (75b). Both states in
-Eq. (77) have exactly two particles in each quartet. Either choice
-of sign gives energy zero. A Bogoliubov transformation can take
-the ground vector above to such a state, but it also changes the
-Hamiltonian if applied as a change of basis.
-
-Run `python reproduce_1305_4577.py --controls-only` to check these
-statements. In [the table](1305_4577_controls.csv), `eq77_plus`,
-`eq77_minus`, `h4_ground` and the residual `h4_residual` refer
-to one quartet in units of $|U|$. The `t0_error` column gives the
-absolute difference from $-2|U|$ for two quartets at $U=2.5$.
-`U0_error` tests the total energy for a real symmetric hopping matrix
-on eight modes against the sum of its negative eigenvalues. The
-remaining columns concern the separate $2\times2$ Hubbard plaquette.
-
-### Changing the number of particles
-
-Write $E_n$ for the expectation of the kinetic and interaction terms
-$K+U\sum_x n_{x\uparrow}n_{x\downarrow}$ at $n$ particles.
-The first comparison fixes $n$ at the printed value. A second search
-allows $n$ to vary. In this search each trial is a product of pairs
-in mutually orthogonal four-dimensional spaces. One factor is
+where the hopping is the unit of energy. It compares two classes of states. The Gaussian states are the ground states of Hamiltonians that are quadratic in the operators $a$ and $a^\dagger$ (`gHFT` in the paper). The quartet states (`FSBS` with $M'=4$ in the paper) divide the 200 modes into 50 groups of four,
 
 $$
- \cos\beta\thinspace v^\dagger_\downarrow v^\dagger_\uparrow
- -\sin\beta\thinspace w^\dagger_\downarrow w^\dagger_\uparrow .
+|\phi\rangle=V\prod_{n=1}^{50}\left(\cos\beta_n+\sin\beta_n\thinspace a^\dagger_{n1}a^\dagger_{n2}a^\dagger_{n3}a^\dagger_{n4}\right)|\Omega\rangle .
 $$
 
-Here $v$ and $w$ are real orthonormal orbitals for each spin. Setting
-all angles to zero gives a Slater determinant. The two spins may have
-different orbitals. This construction fixes the two spin populations
-separately at $n/2$.
+Here $|\Omega\rangle$ is the state without fermions, the angles $\beta_n$ are free, and $V$ is any Bogoliubov transformation. Such a transformation replaces each operator $a$ by a linear combination of the operators $a$ and $a^\dagger$. The quartet states with $\beta_n=0$ are the Gaussian states.
 
-For each of $n=48,50,\ldots,100$ take three starting frames at each
-of the three interactions. The code checks the full quartet gradient
-after lifting the orbitals to the Majorana basis. All
-[243 descents](1305_4577_populations.csv) give maximum gradient component
-below $10^{-8}$. The 81 retained frames give one trial for each $(U,n)$.
-They are grouped by interaction in the files for
-[U = 3](1305_4577_populations_U3.nc), [U = 5](1305_4577_populations_U5.nc)
-and [U = 6](1305_4577_populations_U6.nc). Also include the two
-[primary solutions](1305_4577_collinear.csv) already in real spin frames.
-The primary state at $U=5$ mixes spins. The separate search gives the
-same energy there to the precision of Table I.
+- Table I gives the lowest energies of both classes for $(U,\mu)=(3,-0.5)$, $(5,-1)$ and $(6,-1.5)$ with $N=74$, 80 and 98 fermions, and a measure $\mathcal M$ of the pairing in the quartet states.
+- Fig. 2 belongs to the quartet state for $(U,\mu)=(6,-1.5)$. With $m_x=n_{x\uparrow}-n_{x\downarrow}$ it shows (a) the spin correlations $C(y)=\langle m_{x+y}m_x\rangle$ on a path through the lattice, (b) their Fourier transform $S(k)=\sum_ye^{ik\cdot y}C(y)$ on a path through the Brillouin zone, and (c) the correlations $A(y)=\langle n_{x\uparrow}n_{x+y,\downarrow}\rangle$ on a line.
 
-The lower cutoff suffices to compare the quartet trials for the
-unshifted interaction and the three printed coefficients $\mu$ of $+N$.
-At $n\le46$ the kinetic energy is bounded below by the sum of the
-46 lowest spin-orbital energies, $-58-30\sqrt5$. Indeed the six
-contributing one-spin shells have multiplicities $1,4,4,4,8,2$ with
-only two orbitals taken from the last shell. Repulsion is nonnegative,
-so $E_n+\mu n\ge-58-30\sqrt5+46\mu$. At each coupling a trial in
-the search has lower energy. Particle–hole conjugation of both spins
-takes a sector $n<100$ to $200-n$, increasing this energy by
-$(U+2\mu)(100-n)>0$. This comparison applies to a class closed under
-that conjugation. The cutoff argument does not apply to the potential
-in Eq. (84).
+Figs. 1 and 3 are sketches.
 
-A second set of [27 determinant calculations](1305_4577_determinant_trials.csv)
-gives [12 trial states](1305_4577_determinants.nc) with
-[energy intervals](1305_4577_determinant_bounds.csv). At $U=5$, for
-example, particle–hole conjugation of the state at $n=122$ gives a
-determinant at $n=78$. For each frame the exact trial uses the orthogonal
-polar factor of the stored matrix. Evaluating the energy with real
-balls gives an interval containing its expectation. No lower bound on
-the energy of other states follows from this step.
+~~~sh
+python benchmarks/kraus_hubbard/reproduce_1305_4577.py --workers 71     # minimize and iterate, 150 core hours
+python benchmarks/kraus_hubbard/reproduce_1305_4577.py --stage collect  # write the tables and draw, 5 to 20 minutes
+python benchmarks/kraus_hubbard/reproduce_1305_4577.py --stage plot     # draw from the tables
+~~~
 
-Let $B_j$ and $B_k$ denote the upper endpoints at $j<n<k$. For any
-coefficient $\lambda$ of $N$,
+[Our figure](repro_1305_fig2.pdf) has the layout of the published one.
+
+| Table | Content |
+| --- | --- |
+| [`data_1305/table1.csv`](data_1305/table1.csv) | Published and lowest energies |
+| [`data_1305/minima.csv`](data_1305/minima.csv) | All minimizations |
+| [`data_1305/free_number.csv`](data_1305/free_number.csv) | Final numbers of particles and energies of the minimizations with any number of particles |
+| [`data_1305/order.csv`](data_1305/order.csv) | Pairing and magnetic order of the lowest quartet states |
+| [`data_1305/iterations.csv`](data_1305/iterations.csv) | Energy and pairing during 50,000 steps of the iteration of the paper |
+| [`data_1305/stopped.csv`](data_1305/stopped.csv) | Number of steps and pairing when the iteration reaches the published energy |
+| [`data_1305/fig2.csv`](data_1305/fig2.csv) | Fig. 2 |
+| [`data_1305/agreement.csv`](data_1305/agreement.csv) | Differences from the published points of Fig. 2 |
+| [`published_1305_4577_fig2.csv`](published_1305_4577_fig2.csv) | The published points, read by [`digitize_1305_4577.py`](digitize_1305_4577.py) |
+
+### Method
+
+**States with a fixed number of particles.** For Gaussian states with $N/2$ fermions of each spin we use Slater determinants with separate orbitals for the two spins. For quartet states we use products of $N/2$ pairs. Pair $n$ occupies two orbitals $v_n$, $w_n$ of each spin that no other pair uses, and its state is
 
 $$
- \min(B_j+\lambda j,B_k+\lambda k)
- \le \frac{(k-n)B_j+(n-j)B_k}{k-j}+\lambda n .
+\left(\cos\beta_n\thinspace v^\dagger_{n\downarrow}v^\dagger_{n\uparrow}-\sin\beta_n\thinspace w^\dagger_{n\downarrow}w^\dagger_{n\uparrow}\right)|\Omega\rangle .
 $$
 
-Thus a point above the chord cannot minimize energy when the population
-is allowed to vary. At least one of the two trials has lower energy.
-There is no need to form a mixture. In applying this test we take the
-printed $n$ to refer to both energies and remove the printed chemical
-potential term before varying $\lambda$. With the unshifted interaction,
-the following [lower bounds on the excess](1305_4577_population_bounds.csv)
-include half a unit in the last printed place. All energies are totals
-in units of $t$. A dash means that the test does not exclude the value.
+A Bogoliubov transformation that exchanges $a$ and $a^\dagger$ for two modes of a group gives this form.
 
-| $U$ | State | $n$ | At fixed $n$ | $j,k$ | For every $\lambda$, allowing $n$ to vary |
-|---:|:---|---:|---:|:---|---:|
-| 3 | gHFT | 74 | — | 72, 76 | — |
-| 3 | Quartet | 74 | 0.09052 | 72, 76 | — |
-| 5 | gHFT | 80 | 0.00268 | 78, 82 | 0.00289 |
-| 5 | Quartet | 80 | — | 78, 82 | — |
-| 6 | gHFT | 98 | 1.28367 | 80, 100 | 1.47075 |
-| 6 | Quartet | 98 | 0.55907 | 80, 100 | 0.70376 |
+**States with any number of particles.** Other minimizations use all Gaussian states or all quartet states. In every final state the number of particles is an even integer and does not fluctuate; its variance is below $10^{-10}$. None of these minimizations ends below the best state with the published number of particles. States with 100 fermions, which have a lower energy at $U=6$, are not found in this way.
 
-The two rightmost columns concern the printed state's energy as the
-coefficient of $N$ varies. They give no bound on a minimum constrained
-to have exactly $n$ particles. The file includes the corresponding
-comparison with the linear and constant terms of Eq. (84). In that
-convention even the fixed-number tests exclude all six printed minima.
-The calculations leave open which local minima and stopping criteria
-produced Table I.
+**Minimization.** Each minimization starts from random orbitals and random angles and uses L-BFGS until every component of the gradient is smaller than $10^{-7}$. With the published number of particles there are 1,024 minimizations of quartet states for $U=6$ and 256 for every other row of Table I. With any number of particles there are 72 minimizations of Gaussian states for each $U$ and 24 of quartet states for $U=3$ and 5.
 
-### The origin and the spin axis
+**Iteration of the paper.** The paper alternates between a step of the orbitals along the negative gradient and a minimization over the angles. It starts "from an arbitrary initial configuration" and gives results for about 50,000 iterations. Our version takes one gradient step for the angles in place of the minimization. The step lengths are not published. We use two choices of the step lengths for the orbitals and the angles, (0.08, 0.025) and (0.16, 0.05). For each choice and each $U$ there are 48 random products of pairs as starts. For $U=3$ and 6 the iterations with the longer steps are repeated until they reach the published energy, for at most 400,000 steps.
 
-The [zero mode](1305_4577_zero_mode.csv) tests the meaning of equal spin
-populations. Write $m_x=n_{x\uparrow}-n_{x\downarrow}$ and $D=\sum_x m_x$.
-The definitions in Fig. 2 give
+**Pairing.** Eq. (85) of the paper defines
 
 $$
- S_x(0)=\langle m_x D\rangle,\qquad
- |S_x(0)|^2\le C_x(0)\langle D^2\rangle,\qquad
- \sum_x S_x(0)=\langle D^2\rangle .
+\mathcal M=\frac2N\max\sum_{k,l}\left|\langle a^\dagger_{2k-1}a^\dagger_{2k}a_{2l}a_{2l-1}\rangle\right|,
 $$
 
-Thus $S_x(0)$ vanishes at every origin if $D=0$ in the measured basis.
-Equal mean populations allow transverse fluctuations. In the published
-drawing $C(0)=0.84027\pm0.00123$ and $S(0)=0.47708\pm0.00653$.
-Using the unrounded intervals gives $\langle D^2\rangle\ge 0.2631$
-if the two panels use the same origin. If $S$ is averaged over all
-origins, the lower bound is $47.0554$. The code compares the sum over
-100 origins with a separate contraction of $D^2$ and repeats the test
-with the on-site term omitted as a control.
+where the maximum is over all bases of the modes. States without pairing have $\mathcal M\le1$. For a product of pairs the maximum is $\mathcal M=1+\frac2N\sum_n|\sin2\beta_n|$. The function `gaussianx.observable.pairing.geminal_pairing` contains the proof.
 
-For the energy-selected state, let $\theta$ be the angle between the
-measurement direction and the axis along which $D=0$. Rotations about
-this axis preserve the state. Each value of $C$ and of the real part of
-$S$ is therefore affine in $\cos^2\theta$. Intersect the
-[allowed intervals](1305_4577_axis_intervals.csv) at the plotted vertices.
-Five origins allow both $S(0)$ and $S(\pi,\pi)$, and two of these also
-allow $C(0)$. None of the 100 origins and eight lattice symmetries gives
-a common angle for all of panel (a) or all of panel (b). Averaging over
-origins also fails. This test concerns the selected state. It does not
-identify the state used to draw the figure.
+### Settings that we inferred
 
-Repeat the [correlation calculation](1305_4577_fixed_fig2_comparison.csv)
-with the lower trial from the fixed-population search at $U=6,n=98$.
-Its energy including $\mu n$ is $-209.92822t$ and its pairing witness
-is $1.21639$. Fitting $C$ alone gives $S(\pi,\pi)=7.94157$ against
-$8.00054\pm0.00653$. The root mean square discrepancies in $C$ and
-$S$ are $0.00285$ and $0.11252$. Again the
-[angle intervals](1305_4577_fixed_axis_intervals.csv) exclude a common
-axis for either complete panel.
+**Zero of the energy.** Eq. (84) of the paper has the interaction $U\sum_x(n_{x\uparrow}-\frac12)(n_{x\downarrow}-\frac12)$, which adds $25U-UN/2$ to the energy. The published energies agree with the interaction $Un_{x\uparrow}n_{x\downarrow}$ used here. With Eq. (84) our energies would be lower by 36, 75 and 144. The published numbers of particles below 100 also belong to the interaction used here, because a negative $\mu$ in Eq. (84) favors more than 100 particles.
 
-### Bounds for correlations averaged over origins
+**Site and directions in Fig. 2.** The paper does not state the site $x$, the orientation of the paths or the direction in which the spins are measured. The energy gives no hint, because translations and reflections of the lattice and rotations of all spins do not change it. The published value $S(0)=\langle m_x\sum_ym_y\rangle=0.48$ shows that the spins are not measured along an axis on which the numbers of up and down spins are fixed, because $\sum_ym_y=0$ on such an axis. Our states have one such axis. For every state we choose the site, the orientation and the angle between this axis and that of the measurement for which the sum of the squared distances from the 41 published points is smallest, in units of the heights of the panels. For the states compared below the angle is between 69.7° and 70.6°.
 
-There is a test independent of the variational family. In this paragraph
-$C,S,A$ are averages over the 100 choices of origin in the same state
-and spin basis. Write $\rho=\langle N\rangle/100$, $c=C(0)$ and
-$n_x=n_{x\uparrow}+n_{x\downarrow}$. Then $c\le\rho$ and
-$A(0)=(\rho-c)/2$. First read $(1,2),\ldots,(1,10)$ in panel (c)
-as the nine sites other than $(1,1)$ on a line. Let $Q_b$ and $M_b$
-denote the sum and the difference of the two spin counts on line $b$,
-parallel to the second axis. Fourier inversion gives
+**State in Fig. 2.** We draw a state of the iteration at the published energy $-209.3691$. Among the 48 random starts it is the one that needs the fewest steps, 65,480. It also has the smallest sum of squared distances.
 
-$$
- T=\frac1{100}\sum_b\langle M_b^2\rangle
-   =\frac1{10}\sum_{a=0}^9 S(2\pi a/10,0).
-$$
+### Comparison with Table I
 
-Since $Q_b^2-M_b^2=4 N_{b\uparrow}N_{b\downarrow}$, we have
+| $U$ | $N$ | States | Published energy | Lowest energy | Minimizations | At the published energy | Below it |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3 | 74 | Gaussian | $-152.4284$ | $-152.4284$ | 256 | 256 | 0 |
+| 3 | 74 | Quartet | $-155.0148$ | $-155.1126$ | 256 | 0 | 222 |
+| 5 | 80 | Gaussian | $-166.9931$ | $-166.9958$ | 256 | 28 | 70 |
+| 5 | 80 | Quartet | $-172.1345$ | $-172.1345$ | 256 | 207 | 0 |
+| 6 | 98 | Gaussian | $-206.804$ | $-208.0882$ | 256 | 0 | 5 |
+| 6 | 98 | Quartet | $-209.3691$ | $-210.2384$ | 1,024 | 0 | 1,022 |
 
-$$
- J=\frac1{100}\sum_b\langle Q_b^2\rangle
-   =T+4\sum_{y=1}^9 A(0,y)+2(\rho-c).
-$$
+**Gaussian states at $U=3$ and 5, quartet states at $U=5$.** The published energies are minima. At $U=5$ some Gaussian states have energies that are lower by up to 0.003.
 
-For an integer $Q$ the product $(Q-k)(Q-k-1)$ is nonnegative. Taking
-$k=9$ at $\rho=0.98$ gives $J\ge19\rho-9=9.62$. Even with all reading
-errors in favour of agreement, the right side is at most $7.18524943$.
-One can dispense with the particle number. Taking $k=8$ gives
+**Quartet states at $U=3$ and 6.** The published energies lie above most of our minima. They agree with the iteration of the paper before it has converged:
 
-$$
- T+4\sum_{y=1}^9 A(0,y)\ge15\rho+2c-7.2\ge17c-7.2.
-$$
+| $U$ | Published energy | Energies after 50,000 steps | Published $\mathcal M$ | $\mathcal M$ of the iteration at the published energy | $\mathcal M$ of the lowest state |
+| --- | --- | --- | --- | --- | --- |
+| 3 | $-155.0148$ | $-155.092$ to $-154.933$ | 1.2 | 1.194 to 1.197 | 1.199 |
+| 5 | $-172.1345$ | $-172.134$ to $-171.199$ | 1.3 | 1.275 (minimum) | 1.275 |
+| 6 | $-209.3691$ | $-209.137$ to $-208.414$ | 1.1 | 1.097 to 1.117 | 1.223 |
 
-The readings give at most $6.90333745$ on the left and at least
-$7.06374817$ on the right. Interchanging the line direction uses
-$T=\sum_x C(x,0)$ and gives a smaller upper bound, $6.64225373$.
+The ranges are over the 48 random starts with the longer steps. At $U=5$ the published energy is that of the minimum. Within 1,000 steps the energy comes close to that of a Slater determinant, and afterwards it decreases slowly, as the paper describes. At $U=3$, 42 of 48 iterations reach the published energy, and at $U=6$ all of them do, after 65,000 to 150,000 steps. At $U=6$ the pairing then has the published value. All minima at $U=6$ below the published energy have a stronger pairing, $\mathcal M\ge1.179$.
 
-There is another possible reading. If the labels in panel (c) give
-displacements, the last displacement is $e=(1,0)$ by periodicity.
-Let $G(e)$ be the average of $\langle n_x n_{x+e}\rangle$. Then
+**Open question: Gaussian energy at $U=6$.** None of our minimizations with 98 fermions ends at the published energy $-206.804$. The nearest minima are $-206.936$ and $-206.632$. When the number of fermions can change, 25 of 72 minimizations end with 96 fermions at energies from $-206.877$ to $-206.779$. The published energy may belong to 96 fermions, or to an iteration that has not converged.
 
-$$
- C(e)+4A(e)=G(e)+2[A(e)-A(-e)].
-$$
+**Other numbers of particles.** At the published chemical potential for $U=6$, states with 100 fermions have lower energies, $-209.270$ (Gaussian) and $-210.723$ (quartet). The published states at $U=6$ and the published Gaussian state at $U=5$ are not the lowest ones for any other chemical potential either, because for every chemical potential a state with more fermions or a state with fewer fermions has a lower energy. The script [`population_bounds.py`](population_bounds.py) derives this from rigorous upper bounds of the energies and writes [`1305_4577_population_bounds.csv`](1305_4577_population_bounds.csv).
 
-We have $G(e)\ge 2c-1$ since $n_x\ge m_x^2$ and $m_x^2$ is a projector.
-Also $2[A(e)-A(-e)]$ is the average of
-$\langle m_x(n_{x+e}-1)-(n_x-1)m_{x+e}\rangle$.
-Using $|n_x-1|=1-m_x^2$ gives $|A(e)-A(-e)|\le 1-c$. Hence
-$C(e)+4A(e)\ge4c-3$. The readings give at most $0.28089533$ on the left
-and at least $0.35617604$ on the right. With $\rho$ known one can use
-$G(e)\ge2\rho+c-2$, by expanding $(n_x-1)(n_{x+e}-1)$ and bounding it
-below by minus half the sum of the squares.
+**Magnetic order at $U=5$.** The paper reports correlations at $U=5$ similar to those at $U=6$. For the lowest quartet state at each $U$ we average $S(k)$ over the site $x$ and measure the spins along the axis with fixed numbers of up and down spins. At $U=5$ the largest value is 10.33 at $k=(\pi,\frac45\pi)$, and $S(\pi,\pi)=0.84$. The antiferromagnetic order is thus modulated along one direction. At $U=6$ the largest value is 55.2 at $(\pi,\pi)$. At $U=3$ all values are below 0.9.
 
-Thus neither choice of labels allows the three panels to be common
-averages over origins. A specified origin in a state with broken
-translation symmetry remains possible. The [six inequalities](1305_4577_correlation_bounds.csv)
-use the published readings only. The [script](correlation_bounds.py)
-also checks the identities on the [first](1305_4577_corr6.nc) and
-[second](1305_4577_fixed_corr6.nc) sets of computed correlations.
-For a Néel product the origin average saturates both bounds. Evaluating
-all three panels at a single down-spin origin violates both. Removing two
-opposite spins from distinct rows and columns gives a state at $N=98$
-that attains $J=9.62$.
+### Comparison with Fig. 2
 
-### The alternating iteration
+The table gives the root mean square of the differences from the published points. The reading error is the uncertainty of a published point, which we read from the graphics of the paper. The last column belongs to the 20 quartet states with the lowest energies at $U=6$.
 
-A separate [iteration study](1305_4577_alternating.csv) alternates a Cayley
-step in the orbital frame and a descent in the quartet angles as in Eqs. (82)
-and (83). The step lengths are unspecified. Use $(0.04,0.0125)$ and
-$(0.08,0.025)$ on each of three starts at each coupling. After 50,000
-steps the maximum absolute gradient component still exceeds $10^{-7}$
-in all 18 cases. The [continuations](1305_4577_continuation.csv)
-use the same endpoints and test the full quartet gradient upon return.
-At $U=6$ they reach several stationary states. Sensitivity to the selected
-state persists after reducing the residual.
+| Panel | Reading error | Drawn state (largest difference) | 48 states at the published energy | 20 lowest minima |
+| --- | --- | --- | --- | --- |
+| (a) | 0.0012 | 0.0071 (0.0246) | 0.0030 to 0.0306 | 0.0037 to 0.0104 |
+| (b) | 0.0065 | 0.104 (0.220) | 0.029 to 0.165 | 0.126 to 0.157 |
+| (c) | 0.0001 | 0.0016 (0.0028) | 0.0011 to 0.0066 | 0.0032 to 0.0053 |
+
+**Open question: start of the published calculation.** None of these states agrees with all points within the reading errors. In each of the 48 states at the published energy two sites hold only 0.55 to 0.61 fermions, and every other site holds at least 0.79. The arrangement of the two sites depends on the random start, which the paper does not give. The two sites are neighbors in 19 states, and in the others their distance is between 2.2 and 5.4 lattice constants. In the 20 lowest minima they are always neighbors. The differences of these minima from the published points are similar to those of the 48 states, so the figure does not show whether the published state had converged.
+
+**Averages over the site.** The paper mentions no average over $x$. The three panels cannot all be averages over the 100 sites, for any state. The script [`correlation_bounds.py`](correlation_bounds.py) contains the proof.
+
+### Equation (77)
+
+Eq. (77) of the paper gives the ground state of the Hamiltonian of Eq. (76) for $t=0$ as the product of the states $(a^\dagger_{n1}a^\dagger_{n2}\pm a^\dagger_{n3}a^\dagger_{n4})|\Omega\rangle/\sqrt2$. This Hamiltonian creates or removes all four fermions of a group. The states of Eq. (77) have two fermions in each group, so their mean energy is zero. The ground state is the product of the states $(|\Omega\rangle-\mathrm{sgn}(U)\thinspace a^\dagger_{n1}a^\dagger_{n2}a^\dagger_{n3}a^\dagger_{n4}|\Omega\rangle)/\sqrt2$ with the energy $-|U|$ for each group. It is the quartet state with $\beta_n=-\mathrm{sgn}(U)\thinspace\pi/4$ and without a Bogoliubov transformation.
+
+### Differences from the benchmark page
+
+The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/) uses the tables `1305_4577_*.csv` and the files `1305_4577_*.nc` of [earlier scripts](https://github.com/LionSR/gaussianx/tree/1490cf00/benchmarks/kraus_hubbard). Its lowest quartet energies, $-155.1054$ at $U=3$ and $-209.9278$ at $U=6$, are higher than those above. Its picture has another layout and shows a converged state.
 
 ## Spin flips on a ring of four sites (arXiv:1206.3102)
 
@@ -2054,27 +1935,24 @@ Run long calculations as batch jobs. These entry points reuse completed
 `gaussianx.experiment` runs. For the first command compute the independent
 [projector grid](../hubbard_fgs/README.md) first or retain the archived
 projector estimates. QuTiP is required for the open-system calculation.
-Install the `certify` extra for the intervals in the trap and for the
-trial energies at fixed particle number. The `--verify` option repeats
-the energy calculation from all the archived trial frames.
+Install the `certify` extra for the intervals in the trap and for
+`population_bounds.py`, whose option `--verify` calculates the energies of
+all stored orbitals again.
 
 ```sh
 python benchmarks/kraus_hubbard/reproduce_1005_5284.py
 python benchmarks/kraus_hubbard/reproduce_1305_4577.py
-python benchmarks/kraus_hubbard/quartet_iterations.py
-python benchmarks/kraus_hubbard/determinant_trials.py
-python benchmarks/kraus_hubbard/charge_sectors.py
-python benchmarks/kraus_hubbard/population_bounds.py --verify --profiles
+python benchmarks/kraus_hubbard/population_bounds.py --verify
 python benchmarks/kraus_hubbard/correlation_bounds.py
 python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage collect
 ```
 
 For parallel runs use a common compilation cache and run directory.
-For example, the quartet search accepts `--shard i n` for $0\le i<n$.
-After all shards finish, run the same program without `--shard` to
-read the saved runs and write the tables. The trap calculation also
-accepts `--part`, with the fixed-sector searches preceding their
-refinements and the initial trajectories preceding their continuations.
+The trap calculation accepts `--shard i n` for $0\le i<n$. After all
+shards finish, run the same program without `--shard` to read the saved
+runs and write the tables. It also accepts `--part`, with the
+fixed-sector searches preceding their refinements and the initial
+trajectories preceding their continuations.
 The unsharded invocation in `trap_scan.py` gives the dependency order.
 
 ## A check independent of the variational calculation

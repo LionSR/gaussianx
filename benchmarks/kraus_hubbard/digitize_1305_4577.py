@@ -1,66 +1,40 @@
-"""Read the three paths in Fig. 2 of arXiv:1305.4577v2.
+r"""Read the points of Fig. 2 of `arXiv:1305.4577` from its vector graphics.
 
-Pass the directory containing the unpacked arXiv source. Only the published
-vector paths and labelled tick positions enter the calculation. The grid in
-this PDF resolves approximately one twelfth of a point. Allow one such unit
-for the path and one for the calibration, including the middle tick in (b).
+    curl -L https://arxiv.org/e-print/1305.4577v2 | tar -xz -C <source>
+    python benchmarks/kraus_hubbard/digitize_1305_4577.py <source>
+
+Writes `published_1305_4577_fig2.csv`. `index` counts the points of a panel from the left. The file places its corners
+on a grid with a spacing of 1/12 point. `reading` is the reading error of two spacings, one for the point and one for
+the axis. Needs the `digitize` extra.
 """
-
-from __future__ import annotations
 
 import sys
 from pathlib import Path
 
 import numpy as np
-import pdfplumber
 
 from gaussianx.experiment import write_rows
-from gaussianx.experiment.digitize import calibrate, misfit
+from gaussianx.experiment.digitize import calibrate, misfit, strokes
 
-SOURCE = "deFinetti_numerics.pdf"
-OUT = Path(__file__).parent / "published_1305_4577_fig2.csv"
+HERE = Path(__file__).resolve().parent
+LABELS = {"C": [-0.5, 0, 0.5, 1], "S": [0, 4, 8], "A": [0.1, 0.25]}  # of the vertical axes, from below
 
 
-def digitize(folder):
-    with pdfplumber.open(folder / SOURCE) as document:
-        page = document.pages[0]
-        paths = [c for c in page.curves if c["width"] > 300 and len(c["pts"]) >= 9]
-        paths.sort(key=lambda c: (c["top"] > 250, c["x0"]))
-        result = []
-        for (name, labels, count), curve in zip(
-            (("C", [-0.5, 0, 0.5, 1], 16), ("S", [0, 4, 8], 16), ("A", [0.1, 0.25], 9)),
-            paths,
-            strict=True,
-        ):
-            ticks = sorted(
-                (
-                    t["top"]
-                    for t in page.lines
-                    if abs(t["x0"] - curve["x0"]) < 0.01
-                    and t["height"] == 0
-                    and 3.4 < t["width"] < 3.7
-                ),
-                reverse=True,
-            )
-            axis = calibrate(ticks, labels)
-            x, y = np.array(curve["pts"]).T
-            if (
-                len(x) != count
-                or np.ptp(np.diff(x)) > 0.2
-                or misfit(axis, ticks, labels) > 1 / 12
-            ):
-                raise ValueError(f"Check the ticks and vertices for {name}")
-            for j, v in enumerate(axis(y)):
-                result.append(
-                    dict(
-                        observable=name,
-                        index=j,
-                        published=f"{v:.8f}",
-                        reading=f"{abs(axis.coef[1]) / 6:.8f}",
-                    )
-                )
-        return result
+def main(source: Path) -> None:
+    paths = strokes(source / "deFinetti_numerics.pdf", {"black": (0.0,)})["black"]
+    curves = [path for path in paths if len(path) >= 9 and np.ptp(path[:, 0]) > 300]
+    curves.sort(key=lambda path: (path[0, 1] > 250, path[0, 0]))
+    marks = [path for path in paths if len(path) == 2 and np.ptp(path[:, 1]) == 0 and 3.4 < np.ptp(path[:, 0]) < 3.7]
+    rows = []
+    for (quantity, labels), curve in zip(LABELS.items(), curves, strict=True):
+        left = curve[0, 0]
+        heights = sorted((mark[0, 1] for mark in marks if abs(mark[:, 0].min() - left) < 0.01), reverse=True)
+        axis = calibrate(heights, labels)
+        assert misfit(axis, heights, labels) < 1 / 12 and np.ptp(np.diff(curve[:, 0])) < 0.2
+        reading = abs(axis.coef[1]) / 6
+        rows += [(quantity, i, f"{value:.8f}", f"{reading:.8f}") for i, value in enumerate(axis(curve[:, 1]))]
+    write_rows(HERE / "published_1305_4577_fig2.csv", rows, ["observable", "index", "published", "reading"])
 
 
 if __name__ == "__main__":
-    write_rows(OUT, digitize(Path(sys.argv[1])), lineterminator="\n")
+    main(Path(sys.argv[1]))
