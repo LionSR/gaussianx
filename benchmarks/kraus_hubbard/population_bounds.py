@@ -1,8 +1,19 @@
-r"""Compare Table I of arXiv:1305.4577v2 with explicit trial states.
+r"""Compare Table I of `arXiv:1305.4577` with trial states of the same and of other numbers of particles.
 
-At a fixed population use the upper endpoint of the energy of a normalized
-trial. Across populations compare with a chord between two such endpoints.
-All comparisons use rational arithmetic after reading the decimal bounds.
+A published energy above that of a trial state with the same number $n$ of particles is not the lowest one of its
+class. The paper fixes the chemical potential and not the number of particles, which gives a second test. Let $B_j$
+and $B_k$ be the energies, without the term $\mu N$, of two trial states with $j<n<k$ particles. For every $\lambda$
+
+$$
+\min(B_j+\lambda j,B_k+\lambda k)\le\frac{(k-n)B_j+(n-j)B_k}{k-j}+\lambda n .
+$$
+
+A state with $n$ particles and an energy above the right side is therefore not the state of lowest energy for any
+chemical potential.
+
+The energies $B$ are the upper ends of intervals that contain the energies of the stored orbitals. The script calculates
+the intervals of the two states in `1305_4577_states.nc` and reads the others from the tables. With `--verify` it
+calculates these again, too. The interval arithmetic needs the extra `certify`. All comparisons use rational numbers.
 """
 
 from __future__ import annotations
@@ -21,20 +32,19 @@ from gaussianx.vqs import CollinearGeminals, QuartetGaussian
 
 if __package__:
     from . import kraus_data as kd
-    from .reproduce_1305_4577 import TABLE1_REF, _fig2, occupied
+    from .reproduce_1305_4577 import TABLE_1
 else:
     import kraus_data as kd
-    from reproduce_1305_4577 import TABLE1_REF, _fig2, occupied
+    from reproduce_1305_4577 import TABLE_1
 
 
 OUT = Path(__file__).resolve().parent
 
 
 class Options(Config):
-    """Use the archived energies or repeat their interval evaluation."""
+    """`verify` calculates the intervals of all stored orbitals again."""
 
     verify: bool = False
-    profiles: bool = False
 
 
 def _directed(x, *, up):
@@ -50,6 +60,13 @@ def upper(x):
 
 def lower(x):
     return _directed(x, up=False)
+
+
+def occupied(particles):
+    """The spaces of four orbitals that hold a pair in the stored states: N/2 of 50, at almost equal distances."""
+    flags = np.zeros(50, dtype=bool)
+    flags[np.rint(np.linspace(0, 49, particles // 2)).astype(int)] = True
+    return tuple(map(bool, flags))
 
 
 def hopping():
@@ -86,19 +103,6 @@ def original_trials(folder):
         )
 
 
-def profile():
-    """Repeat the angle and origin tests with the lower U=6, N=98 trial."""
-    f = kd.load(OUT / "1305_4577_populations_U6.nc")
-    (i,) = np.flatnonzero((f["U"] == 6) & (f["N"] == 98))
-    flags = occupied(98)
-    state = CollinearGeminals(
-        jnp.asarray(f["orbitals"][i]),
-        jnp.asarray(f["beta"][i][np.asarray(flags)]),
-        flags,
-    )
-    _fig2(state.to_quartet(), np.array([0.0, 0.0, 1.0]), prefix="1305_4577_fixed")
-
-
 def trials(verify=False, folder=OUT):
     rows = []
     for stem, family in (("determinant_bounds", "gHFT"), ("populations", "FSBS4")):
@@ -107,7 +111,7 @@ def trials(verify=False, folder=OUT):
             if family == "gHFT"
             else {
                 int(u): kd.load(folder / f"1305_4577_populations_U{u:g}.nc")
-                for u, *_ in TABLE1_REF
+                for u in TABLE_1.index
             }
         )
         seen = set()
@@ -177,7 +181,7 @@ def chord(data, n):
 
 
 def compare(rows):
-    for interaction, mu, n, gaussian, quartet, _ in TABLE1_REF:
+    for interaction, mu, n, gaussian, quartet, _ in TABLE_1.itertuples():
         u = int(interaction)
         for family, value in (("gHFT", gaussian), ("FSBS4", quartet)):
             err = Fraction(1, 2000 if u == 6 and family == "gHFT" else 20000)
@@ -236,8 +240,6 @@ def main(opts: Options):
                 )
             )
         results = list(compare(data))
-        if opts.profiles:
-            profile()
     write_rows(OUT / "1305_4577_collinear.csv", primary)
     write_rows(OUT / "1305_4577_population_bounds.csv", results)
 

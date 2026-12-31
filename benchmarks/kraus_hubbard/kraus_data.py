@@ -1,4 +1,4 @@
-"""Coordinates, units and conventions of the arrays for arXiv:1005.5284 and arXiv:1305.4577."""
+"""Coordinates, units and conventions of the arrays for arXiv:1005.5284."""
 
 import numpy as np
 import xarray as xr
@@ -21,7 +21,7 @@ def interval(x, dx, grid, y):
     return np.interp(x, grid, y), samples.min(), samples.max()
 
 
-def _save(path, a, coords, dims, units, description, paper="1005.5284v2"):
+def _save(path, a, coords, dims, units, description):
     variables = {}
     for key, values in a.items():
         if key in coords:
@@ -31,7 +31,7 @@ def _save(path, a, coords, dims, units, description, paper="1005.5284v2"):
         variables,
         coords=coords,
         attrs={
-            "source": "arXiv:" + paper,
+            "source": "arXiv:1005.5284v2",
             "description": description,
             "conventions": "Hopping t = 1. Lattice spacing = 1. Spin order down, up.",
         },
@@ -288,99 +288,6 @@ def modulations(path, densities, configs, names):
     )
 
 
-def quartet(path, a):
-    coords = dict(
-        spin_axis=["x", "y", "z"],
-        nambu_row=np.arange(400),
-        nambu_col=np.arange(400),
-        majorana_row=np.arange(400),
-        majorana_col=np.arange(400),
-        quartet=np.arange(50),
-    )
-    types = dict(
-        axis="spin_axis",
-        gamma="nambu_row nambu_col",
-        O="majorana_row majorana_col",
-        beta="quartet",
-    )
-    dims = {k: types[k.split("_")[0]] for k in a}
-    units = {k: "radian" for k in a if k.startswith("beta_")}
-    _save(
-        path,
-        a,
-        coords,
-        dims,
-        units,
-        "Table I. The suffix gives U/t. gamma is the Gaussian Nambu covariance, "
-        "O the Majorana rotation and beta the quartet angles. The spin axis is a unit vector.",
-        "1305.4577v2",
-    )
-
-
-def profiles(path, a):
-    coords = dict(
-        spin_axis=["x", "y", "z"],
-        translation=np.arange(100),
-        dihedral=np.arange(8),
-        x=np.arange(10),
-        y=np.arange(10),
-        kx=np.arange(10) * np.pi / 5,
-        ky=np.arange(10) * np.pi / 5,
-        path_index=np.arange(16),
-        axial_distance=np.arange(1, 10),
-    )
-    dims = dict(
-        axis="spin_axis",
-        fitted_axis="spin_axis",
-        cosine2="translation dihedral",
-        rms="translation dihedral",
-        origin="",
-        symmetry="",
-        paper_C="path_index",
-        paper_S="path_index",
-        paper_A="axial_distance",
-    )
-    for k in set(a) - set(dims):
-        dims[k] = ("translation " if k.startswith("origins_") else "") + (
-            "kx ky" if k.endswith("_S") or k == "S_k" else "x y"
-        )
-    _save(
-        path,
-        a,
-        coords,
-        dims,
-        dict(kx="radian", ky="radian"),
-        "Fig. 2. Correlations at U/t = 6 and 98 particles. "
-        "Each translation denotes the origin in row-major order. "
-        "The eight lattice operations reverse axes and optionally exchange them.",
-        "1305.4577v2",
-    )
-
-
-def continuation(path, a):
-    coords = dict(spin=["down", "up"], site=np.arange(100), orbital=np.arange(100))
-    dims, units = {}, {}
-    for k, v in a.items():
-        if k.endswith("_orbitals"):
-            dims[k] = "spin site orbital"
-        else:
-            n = len(v)
-            dims[k] = f"pair_{n}"
-            coords[dims[k]] = np.arange(n)
-            units[k] = "radian"
-    _save(
-        path,
-        a,
-        coords,
-        dims,
-        units,
-        "Table I. Real collinear orbital frames and geminal angles. "
-        "The prefix of each variable identifies the run in 1305_4577_continuation.csv. "
-        "Site indices are in row-major order.",
-        "1305.4577v2",
-    )
-
-
 def trap_fields(path, rows, fields, *, maps=False, sensitivity=False):
     """Archive the centres of the balls used in the interval calculation."""
     table = "1005_5284_map_bounds.csv" if maps else "1005_5284_trap_bounds.csv"
@@ -414,35 +321,4 @@ def normal_trials(path, rows, density):
         {},
         "Fig. 18. Final normal iterates. Convergence flags and potentials "
         "are indexed by run in 1005_5284_repulsive_bounds.csv.",
-    )
-
-
-def population_states(path, selected):
-    """Provide one collinear frame at each selected interaction and number."""
-    coords = dict(
-        trial=np.arange(len(selected)),
-        spin=["down", "up"],
-        site=np.arange(100),
-        orbital=np.arange(100),
-        quartet=np.arange(50),
-    )
-    us, ns, *runs = zip(*selected.keys(), strict=True)
-    if runs:
-        coords["run"] = ("trial", list(runs[0]))
-    orbitals, angles = zip(*selected.values(), strict=True)
-    _save(
-        path,
-        dict(U=us, N=ns, orbitals=np.asarray(orbitals), beta=np.asarray(angles)),
-        coords,
-        dict(
-            U="trial",
-            N="trial",
-            orbitals="trial spin site orbital",
-            beta="trial quartet",
-        ),
-        dict(U="t", beta="radians"),
-        "Table I. Real spin frames and quartet angles. "
-        "Occupy N/2 pairs at the nearest integers to N/2 equally spaced points from 0 to 49. "
-        "The columns of each spin frame are ordered in consecutive pairs.",
-        "1305.4577v2",
     )

@@ -23,12 +23,10 @@ from gaussianx.vqs import CollinearGeminals
 
 if __package__:
     from . import kraus_data as kd
-    from .reproduce_1305_4577 import occupied
-    from .population_bounds import lower, upper
+    from .population_bounds import lower, occupied, upper
 else:
     import kraus_data as kd
-    from reproduce_1305_4577 import occupied
-    from population_bounds import lower, upper
+    from population_bounds import lower, occupied, upper
 
 OUT = Path(__file__).resolve().parent
 SCALE = 10_000
