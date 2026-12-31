@@ -1,4 +1,4 @@
-"""Physical coordinates and conventions for the three Kraus comparisons."""
+"""Coordinates, units and conventions of the arrays for arXiv:1005.5284 and arXiv:1305.4577."""
 
 import numpy as np
 import xarray as xr
@@ -285,53 +285,6 @@ def modulations(path, densities, configs, names):
         {},
         "Figs. 12 and 15. Periodic 10 by 10 square, U/t = 6. "
         "Spin-resolved site density for each particle number and initial wall.",
-    )
-
-
-def open_system(path, a):
-    initial = ["matched", "tracial", "neel"]
-    coords = dict(
-        ts=a["ts"],
-        positive_time=a["ts"][1:],
-        site=np.arange(4),
-        initial=initial,
-        mode=np.arange(8),
-        occupation_word=np.arange(256),
-        nambu_row=np.arange(16),
-        nambu_col=np.arange(16),
-        intervals=a["intervals"],
-        projection=["before evolution", "after one step"],
-        trajectory=initial + ["discrete"],
-        alphas=a["alphas"],
-    )
-    dims = dict(
-        af_init="site",
-        fm_final="site",
-        initial_covariances="initial nambu_row nambu_col",
-        channel="occupation_word mode",
-        first_occupations="mode",
-        occupations="positive_time mode",
-        forward_check="",
-        tangent="alphas",
-        control="alphas",
-    )
-    for k in a:
-        if k.startswith("interval_"):
-            dims[k] = "intervals projection positive_time"
-        elif k.endswith("_ex"):
-            dims[k] = "ts"
-        elif k.endswith(("_fgs", "_fro")):
-            dims[k] = "trajectory ts"
-    _save(
-        path,
-        a,
-        coords,
-        dims,
-        dict(ts="1/t", positive_time="1/t"),
-        "Fig. 2. Four sites, U/t = 4, kappa = 1. Exact and Gaussian spin counts, "
-        "purities and Frobenius distances. intervals counts projections per time unit. "
-        "The stored channel uses 20 steps per unit time. Modes are ordered by spin then momentum.",
-        "1206.3102v2",
     )
 
 
