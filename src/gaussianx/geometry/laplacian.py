@@ -43,6 +43,14 @@ class _Jet(NamedTuple):
     laplacian: Array
 
 
+class _Root(_Jet):
+    """A jet with the value zero, such as $x-x_0$ with $x_0$ from `stop_gradient`.
+
+    A matrix product with it needs no derivative of the other factor. The derivatives of a solution of linear equations
+    contain several such products.
+    """
+
+
 def _is_inexact(x: Any) -> bool:
     return jnp.issubdtype(jnp.result_type(x), jnp.inexact)
 
@@ -104,8 +112,21 @@ def _operation(eqn: Any, inputs: list, weights: Array) -> list:
     if linear:
         slopes = jax.vmap(push)(*first)
     elif name == "dot_general":
+        roots = [isinstance(v, _Root) for v in jets]
+        if any(roots):
+            slopes = [jnp.zeros((len(weights), *pushed[0].shape), pushed[0].dtype)]
+            pushed = [jnp.zeros_like(pushed[0])]
+            for k in (0, 1):
+                if not roots[1 - k]:
+
+                    def times(x, k=k):
+                        return apply(*(x if i == k else v for i, v in enumerate(values)))[0]
+
+                    slopes[0] += jax.vmap(times)(first[k])
+                    pushed[0] += times(laplacian[k])
+        else:
+            slopes = jax.vmap(push)(*first)
         # The products are summed over the directions at once, without storing one per direction.
-        slopes = jax.vmap(push)(*first)
         pushed = [pushed[0] + _contract(*jets, weights, eqn.params)]
     elif name == "mul":
         slopes = jax.vmap(push)(*first)
@@ -116,13 +137,16 @@ def _operation(eqn: Any, inputs: list, weights: Array) -> list:
         slopes, second = jax.vmap(curved)(*first)
         pushed = [p + jnp.tensordot(weights.astype(s.dtype), s, 1) for p, s in zip(pushed, second, strict=True)]
     derivatives = iter(zip(slopes, pushed, strict=True))
-    return [_Jet(y, *next(derivatives)) if keep else y for y, keep in zip(apply(*values), smooth, strict=True)]
+    kind = _Root if name == "dot_general" and any(isinstance(v, _Root) for v in jets) else _Jet
+    return [kind(y, *next(derivatives)) if keep else y for y, keep in zip(apply(*values), smooth, strict=True)]
 
 
 def _scan(eqn: Any, inputs: list, weights: Array) -> list:
     """A loop that carries the derivatives next to the values."""
     params, directions = eqn.params, len(weights)
-    constants, carry, xs = map(list, params["ft_in"].update(inputs).unpack())
+    # The carry of a loop keeps its type, so that jets lose the mark of a zero value.
+    plain = lambda values: [_Jet(*v) if isinstance(v, _Root) else v for v in values]
+    constants, carry, xs = map(list, params["ft_in"].update(plain(inputs)).unpack())
     lift = lambda values: [_lift(v, directions) for v in values]
 
     def swap(values):
@@ -131,7 +155,7 @@ def _scan(eqn: Any, inputs: list, weights: Array) -> list:
 
     def body(state, x):
         out = _evaluate(params["jaxpr"].jaxpr, params["jaxpr"].consts, [*constants, *state, *x], weights)
-        return lift(out[: len(state)]), out[len(state) :]
+        return lift(plain(out[: len(state)])), plain(out[len(state) :])
 
     carry, ys = jax.lax.scan(
         body,
@@ -147,6 +171,7 @@ def _scan(eqn: Any, inputs: list, weights: Array) -> list:
 def _evaluate(jaxpr: Any, constants: list, arguments: list, weights: Array) -> list:
     """Run a jaxpr on values and jets."""
     known = dict(zip(jaxpr.constvars, constants, strict=True)) | dict(zip(jaxpr.invars, arguments, strict=True))
+    constant_of = {}  # results of `stop_gradient` and their arguments
     for eqn in jaxpr.eqns:
         inputs = [v.val if isinstance(v, Literal) else known[v] for v in eqn.invars]
         name = eqn.primitive.name
@@ -155,6 +180,11 @@ def _evaluate(jaxpr: Any, constants: list, arguments: list, weights: Array) -> l
         elif name == "stop_gradient":
             # A constant from here on: zero derivatives would cost time, and those of a singular operation are NaN.
             out = _bind(eqn, [inputs[0].value])  # still a barrier for derivatives of the result
+            constant_of[id(eqn.outvars[0])] = eqn.invars[0]
+        elif name == "sub" and constant_of.get(id(eqn.invars[1])) is eqn.invars[0]:
+            out = [_Root(jnp.zeros_like(inputs[0].value), inputs[0].first, inputs[0].laplacian)]
+        elif name == "optimization_barrier":
+            out = jax.lax.optimization_barrier(inputs)
         elif name in ("jit", "pjit"):
             out = _evaluate(eqn.params["jaxpr"].jaxpr, eqn.params["jaxpr"].consts, inputs, weights)
         elif name == "scan":

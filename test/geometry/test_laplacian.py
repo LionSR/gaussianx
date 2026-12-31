@@ -51,7 +51,17 @@ def elimination(x):
     return jnp.sin(Q.T @ columns)
 
 
-@pytest.mark.parametrize("f", [determinant, loop, network, solves, elimination, lambda x: jnp.ones(2)])
+def equations(x):
+    """A solution of linear equations up to second order around a constant, with products of two matrices that are zero."""
+    M = jax.lax.optimization_barrier(matrix(x))
+    fixed = jax.lax.stop_gradient(M)
+    change = jnp.linalg.inv(fixed) @ (M - fixed)
+    solved = jnp.linalg.solve(fixed, matrix(x**2))
+    solved = solved - change @ solved + change @ (change @ solved)
+    return jnp.append(solved, jnp.trace(change @ change))
+
+
+@pytest.mark.parametrize("f", [determinant, loop, network, solves, elimination, equations, lambda x: jnp.ones(2)])
 def test_forward_laplacian_agrees_with_nested_derivatives(f):
     with jax.enable_x64():
         x, weights = jnp.asarray(X), jnp.asarray(WEIGHTS)
