@@ -77,9 +77,37 @@ def random_state(U: float, state: str, fixed: bool, seed: int):
     return pairs_state(jnp.tile(jax.random.orthogonal(key, SITES), (2, 1, 1)), angles)
 
 
-def pairing(beta: jax.Array, particles: float) -> jax.Array:
-    """The measure M of Eq. (85) for a product of pairs."""
-    return 1 + abs(jnp.sin(2 * beta)).sum() / (particles / 2)
+def pairing(beta: jax.Array) -> jax.Array:
+    """The measure M of Eq. (85) for a product of `len(beta)` pairs."""
+    return 1 + abs(jnp.sin(2 * beta)).mean()
+
+
+@jax.jit
+def iterate(model: Hubbard, state: CollinearGeminals, frame_step: float, angle_step: float) -> dict:
+    """Energy and pairing at the start and after every 1,000 of 50,000 steps of the iteration of the paper."""
+
+    def step(state, _):
+        return quartet_alternating_step(model, state, frame_step, angle_step)[0]
+
+    def observe(state):
+        return {"energy": model.energy(state), "pairing": pairing(state.beta)}
+
+    times, _ = dynamics.strided(50_000, 1_000)
+    return dynamics.record_steps(step, state, times, observe)[1]
+
+
+@jax.jit
+def iterate_to(energy: float, model: Hubbard, state: CollinearGeminals, frame_step: float, angle_step: float):
+    """The iteration until it reaches the energy, for at most 400,000 steps. Returns the state and their number."""
+
+    def step(carry):
+        state, _, steps = carry
+        return *quartet_alternating_step(model, state, frame_step, angle_step), steps + 1
+
+    state, _, steps = jax.lax.while_loop(
+        lambda carry: (carry[1] > energy) & (carry[2] < 400_000), step, (state, jnp.inf, 0)
+    )
+    return state, steps
 
 
 class Descent(Config):
@@ -101,7 +129,7 @@ class Descent(Config):
         metrics["particles"] = TABLE_1["particles"][self.U]
         if self.state == "gaussian":
             return metrics, {}
-        metrics["pairing"] = pairing(final.beta, metrics["particles"])
+        metrics["pairing"] = pairing(final.beta)
         return metrics, {"orbitals": final.orbitals, "beta": final.beta}
 
 
@@ -114,17 +142,8 @@ class Iteration(Config):
     angle_step: float
 
     def compute(self, run: Run) -> tuple[dict, dict]:
-        model, particles = hamiltonian(self.U), TABLE_1["particles"][self.U]
-
-        def step(state, _):
-            return quartet_alternating_step(model, state, self.frame_step, self.angle_step)[0]
-
-        def observe(state):
-            return {"energy": model.energy(state), "pairing": pairing(state.beta, particles)}
-
-        times, _ = dynamics.strided(50_000, 1_000)
-        _, samples = dynamics.record_steps(step, random_state(self.U, "quartet", True, self.seed), times, observe)
-        return {}, samples
+        start = random_state(self.U, "quartet", True, self.seed)
+        return {}, iterate(hamiltonian(self.U), start, self.frame_step, self.angle_step)
 
 
 class Stopped(Config):
@@ -136,19 +155,10 @@ class Stopped(Config):
     angle_step: float = 0.05
 
     def compute(self, run: Run) -> tuple[dict, dict]:
-        model, published = hamiltonian(self.U), TABLE_1["quartet"][self.U]
-
-        def step(carry):
-            state, _, steps = carry
-            state, energy = quartet_alternating_step(model, state, self.frame_step, self.angle_step)
-            return state, energy, steps + 1
-
-        start = random_state(self.U, "quartet", True, self.seed)
-        state, _, steps = jax.lax.while_loop(
-            lambda carry: (carry[1] > published) & (carry[2] < 400_000), step, (start, jnp.inf, 0)
-        )
-        metrics = {"energy": model.energy(state), "steps": steps}
-        metrics["pairing"] = pairing(state.beta, TABLE_1["particles"][self.U])
+        model, start = hamiltonian(self.U), random_state(self.U, "quartet", True, self.seed)
+        published = TABLE_1["quartet"][self.U]
+        state, steps = iterate_to(published, model, start, self.frame_step, self.angle_step)
+        metrics = {"energy": model.energy(state), "steps": steps, "pairing": pairing(state.beta)}
         return metrics, {"orbitals": state.orbitals, "beta": state.beta}
 
 
