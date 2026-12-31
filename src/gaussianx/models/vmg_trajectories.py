@@ -50,7 +50,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import fock
-from ..dynamics import heun_step_t, max_abs, record_steps, rk4_step
+from ..dynamics import heun_step_t, max_abs, record_steps, rk4_step, strided
 from ..gaussian.overlap import continuous_logdet
 from ..lattice import Lattice, PeriodicLattice
 
@@ -379,6 +379,9 @@ class MultiGaussianWavefunction:
         The further packets are displaced from the first by `pos_spread` and differ in width by `width_spread`,
         because equal packets have equal tangent vectors. For the same reason every $\Lambda_k$ starts from a small
         random value: the derivative of $\Lambda_k \Lambda_k^{\mathsf{T}}$ vanishes at $\Lambda_k = 0$.
+
+        Packets with `spectator_weight**2` below the shift `reg` of the metric hardly follow the state at first. On
+        large lattices, many of them then lose their weight for good. A `spectator_weight` of order one keeps them.
         """
         rng = np.random.default_rng(seed)
 
@@ -528,15 +531,6 @@ def pi_mode_occupation(state: MultiGaussianWavefunction, signs: Array | tuple[fl
     """
     s = jnp.asarray(signs)
     return (s @ state_moments(state)[2] @ s).real / s.size
-
-
-def sublattice_stats(
-    state: MultiGaussianWavefunction, signs: Array | tuple[float, ...]
-) -> tuple[Array, Array, Array, Array]:
-    r"""Return `(mean_A, std_A, mean_B, std_B)` of $\langle \hat{n}_i \rangle$ over the sublattices $s_i = +1$ and $s_i = -1$."""
-    n = site_occupations(state)
-    a = jnp.asarray(signs) > 0
-    return jnp.mean(n, where=a), jnp.std(n, where=a), jnp.mean(n, where=~a), jnp.std(n, where=~a)
 
 
 def bipartite_renyi2_entropy(
@@ -855,7 +849,9 @@ def evolve_trajectory(
         Function `state -> PyTree` recorded after every `stride` steps. The initial state is not recorded.
     max_width_step, max_phase_step : float, optional
         Largest change of a width parameter (`lam`, `off`) and of a center in one step; a larger step is scaled down
-        as a whole. Pass `math.inf` to switch a limit off when checking that a result does not depend on it.
+        as a whole, noise included, and covers less than `dt`. This becomes frequent for a small `reg` and then changes
+        the averages, unless `dt` is reduced as well. Pass `math.inf` to switch a limit off when checking that a result
+        does not depend on it.
 
     Returns
     -------
@@ -917,7 +913,7 @@ def evolve_parameter_batch(
 
 
 # ---------------------------------------------------------------------------
-# Reference solutions for the dimer
+# Reference solutions
 # ---------------------------------------------------------------------------
 
 
@@ -1009,73 +1005,97 @@ def mean_field_dimer_curve(
     return {"alphas": alphas, "n_pi_dimer": n_pi, "n_pi_per_site": 0.5 * n_pi, "S2_mf": entropy}
 
 
-def exact_fock_dimer_sse(
+def _on_site_energies(spec: DrivenBoseHubbardSpec, occupations: Array) -> Array:
+    """Detuning and interaction energies of the Fock states with the `occupations` of shape `(dim, N)`."""
+    return jnp.sum(-spec.Delta * occupations + 0.5 * spec.U * occupations * (occupations - 1.0), axis=1)
+
+
+def _drive_and_hopping(spec: DrivenBoseHubbardSpec, space: fock.BosonFock, psi: Array, lowered: Array) -> Array:
+    r"""Drive and hopping terms of $\hat{H}$ applied to `psi`, for the given $\hat{a}_i |\psi\rangle$ of all sites."""
+    raised = spec.F * psi - spec.J * jnp.tensordot(_bond_matrix(spec), lowered, 1)
+    return spec.F * jnp.sum(lowered, axis=0) + sum(space.apply_bd(x, i) for i, x in enumerate(raised))
+
+
+@functools.partial(jax.jit, static_argnames=("n_cut", "n_steps", "stride"))
+def exact_fock_lindblad(
+    spec: DrivenBoseHubbardSpec, *, n_cut: int, dt: float, n_steps: int, stride: int = 1
+) -> tuple[Array, Array]:
+    r"""Density matrix of a small lattice in a Fock space with `n_cut` levels per site.
+
+    Integrates the master equation
+
+    $$
+    \dot{\rho} = -i[\hat{H}, \rho] + \gamma \sum_i \left( \hat{a}_i \rho \hat{a}_i^\dagger
+      - \tfrac{1}{2} \lbrace \hat{a}_i^\dagger \hat{a}_i, \rho \rbrace \right)
+    $$
+
+    from the vacuum with the fourth-order Runge–Kutta method, which is stable if `dt` is below about 2.8 divided by the
+    largest difference between two energies. Returns the last $\rho$, and $\langle \hat{n}_\pi \rangle$ after every
+    `stride` steps, which is the average of `exact_fock_sse` over the noise.
+    """
+    space = fock.BosonFock(spec.n_modes, n_cut)
+    n, staggered = space.occupations, np.array(spec.sublattice_signs) / math.sqrt(spec.n_modes)
+    diagonal = _on_site_energies(spec, n) - 0.5j * spec.gamma * jnp.sum(n, axis=1)
+
+    # `rho` is the transposed density matrix, which has the kets along the last axis, on which the ladder operators act.
+    # The rate is always Hermitian. Otherwise anti-Hermitian rounding errors of `rho` would grow through the jump terms.
+    def rate(rho):
+        lowered = jnp.stack([space.apply_b(rho, i) for i in range(spec.n_modes)])
+        jumps = sum(space.apply_b(x.T, i).T for i, x in enumerate(lowered))
+        half = 0.5 * spec.gamma * jumps - 1j * (diagonal * rho + _drive_and_hopping(spec, space, rho, lowered))
+        return half + half.conj().T
+
+    def observe(rho):
+        def lower(x):
+            return sum(sign * space.apply_b(x, i) for i, sign in enumerate(staggered))
+
+        return jnp.trace(lower(lower(rho).T)).real
+
+    vacuum = space.vacuum(dtype=jnp.result_type(complex))
+    steps, tail = strided(n_steps, stride)
+    rho, n_pi = record_steps(lambda x, _: rk4_step(rate, x, dt), jnp.outer(vacuum, vacuum), steps, observe, tail=tail)
+    return rho.T, n_pi[1:]
+
+
+def exact_fock_sse(
     spec: DrivenBoseHubbardSpec, *, n_cut: int, dt: float, dZ_conj: Array, stride: int = 1
 ) -> tuple[Array, Array]:
-    r"""Exact trajectory of the dimer in a Fock space with `n_cut` levels per site (`arXiv:2609.30225`).
+    r"""Exact trajectory of a small lattice in a Fock space with `n_cut` levels per site (`arXiv:2609.30225`).
 
     Integrates the stochastic Schrödinger equation of heterodyne detection from the vacuum with the noise `dZ_conj`
-    of shape `(n_steps, 2)`. Strang splitting applies the detuning and the interaction exactly, and an Euler–Heun
+    of shape `(n_steps, N)`. Strang splitting applies the detuning and the interaction exactly, and an Euler–Heun
     step the drive, the hopping and the measurement. Returns $\langle \hat{n}_\pi \rangle$ and the entropy $S_2$ of
-    one site after every `stride` steps, without the initial state.
+    the first site after every `stride` steps, without the initial state. In tests on two and four sites, the error of
+    averages was proportional to `dt**2`.
     """
     n_steps = dZ_conj.shape[0]
     if n_steps % stride != 0:
         raise ValueError(f"n_steps ({n_steps}) must be divisible by stride ({stride}).")
-    space = fock.BosonFock(2, n_cut)
-    n = space.occupations
+    space = fock.BosonFock(spec.n_modes, n_cut)
+    n, sites = space.occupations, range(spec.n_modes)
     total = jnp.sum(n, axis=1)
-    half_phase = jnp.exp(-0.5j * dt * jnp.sum(-spec.Delta * n + 0.5 * spec.U * n * (n - 1.0), axis=1))
+    half_phase = jnp.exp(-0.5j * dt * _on_site_energies(spec, n))
+    staggered = np.array(spec.sublattice_signs) / math.sqrt(spec.n_modes)
+
+    def lowered(psi):
+        return jnp.stack([space.apply_b(psi, i) for i in sites])
 
     def increment(psi, dZ):
-        a1, a2 = space.apply_b(psi, 0), space.apply_b(psi, 1)
-        mean_a = jnp.stack([jnp.sum(psi.conj() * a1), jnp.sum(psi.conj() * a2)])
-        constant, lowering = _heterodyne_terms(spec, dt, dZ, mean_a, jnp.sum(total * _abs2(psi)))
-        raised = space.apply_bd(spec.F * psi - spec.J * a2, 0) + space.apply_bd(spec.F * psi - spec.J * a1, 1)
+        a = lowered(psi)
+        constant, lowering = _heterodyne_terms(spec, dt, dZ, a @ psi.conj(), jnp.sum(total * _abs2(psi)))
         damping = (constant - 0.5 * spec.gamma * dt * total) * psi
-        return -1j * dt * (spec.F * (a1 + a2) + raised) + damping + lowering[0] * a1 + lowering[1] * a2
+        return -1j * dt * _drive_and_hopping(spec, space, psi, a) + damping + lowering @ a
 
     def step(psi, dZ):
         psi = half_phase * heun_step_t(lambda x, _: increment(x, dZ), half_phase * psi, 0.0, 1.0)
         return psi / jnp.linalg.norm(psi)
 
     def observe(psi):
-        matrix = psi.reshape(n_cut, n_cut)
-        n_pi = 0.5 * jnp.sum(_abs2(space.apply_b(psi, 0) - space.apply_b(psi, 1)))
-        return n_pi, fock.renyi2_entropy(matrix @ matrix.conj().T)
+        return jnp.sum(_abs2(staggered @ lowered(psi))), fock.renyi2_entropy(fock.partial_trace(psi, space, (0,)))
 
     vacuum = space.vacuum(dtype=jnp.result_type(dZ_conj, 1j))
-    n_pi, entropy = record_steps(step, vacuum, jnp.reshape(dZ_conj, (-1, stride, 2)), observe)[1]
+    n_pi, entropy = record_steps(step, vacuum, jnp.reshape(dZ_conj, (-1, stride, spec.n_modes)), observe)[1]
     return n_pi[1:], entropy[1:]
-
-
-@functools.partial(jax.jit, static_argnames=("n_cut", "dt", "t_tot", "t_obs", "burn_blk"))
-def exact_fock_dimer_steady(
-    F: Array,
-    keys: Array,
-    *,
-    spec: DrivenBoseHubbardSpec,
-    n_cut: int,
-    dt: float,
-    t_tot: float,
-    t_obs: float,
-    burn_blk: int,
-) -> Array:
-    r"""Time averages of $\langle \hat{n}_\pi \rangle$ and $S_2$ over exact trajectories, shape `(len(F), n_traj, 2)`.
-
-    `keys` has shape `(len(F), n_traj)`. Each trajectory runs for the time `t_tot` and is recorded every `t_obs`;
-    the first `burn_blk` records are dropped. The drives run one after another, which bounds the memory of the noise.
-    """
-    n_steps, stride = round(t_tot / dt), round(t_obs / dt)
-
-    def average(F, key):
-        noise = sample_heterodyne_noise(key, n_steps, 2, dt)
-        records = exact_fock_dimer_sse(
-            dataclasses.replace(spec, F=F), n_cut=n_cut, dt=dt, dZ_conj=noise, stride=stride
-        )
-        return jnp.stack([jnp.mean(x[burn_blk:]) for x in records])
-
-    return jax.lax.map(lambda args: jax.vmap(average, in_axes=(None, 0))(*args), (jnp.asarray(F), keys))
 
 
 __all__ = [
@@ -1085,13 +1105,12 @@ __all__ = [
     "bipartite_renyi2_entropy",
     "evolve_parameter_batch",
     "evolve_trajectory",
-    "exact_fock_dimer_sse",
-    "exact_fock_dimer_steady",
+    "exact_fock_lindblad",
+    "exact_fock_sse",
     "mean_field_dimer_curve",
     "pi_mode_occupation",
     "sample_heterodyne_noise",
     "site_occupations",
     "state_moments",
-    "sublattice_stats",
     "twa_dimer_steady",
 ]
