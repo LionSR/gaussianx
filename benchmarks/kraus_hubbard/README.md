@@ -21,7 +21,7 @@ python benchmarks/kraus_hubbard/compare_maps.py
 python benchmarks/kraus_hubbard/reproduce_1005_5284.py --plot-only
 python benchmarks/kraus_hubbard/reproduce_1305_4577.py --correlations-only
 python benchmarks/kraus_hubbard/reproduce_1305_4577.py --plot-only
-python benchmarks/kraus_hubbard/reproduce_1206_3102.py --plot-only
+python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage plot
 ```
 
 To obtain the published coordinates independently, install the `digitize`
@@ -1961,57 +1961,92 @@ use the same endpoints and test the full quartet gradient upon return.
 At $U=6$ they reach several stationary states. Sensitivity to the selected
 state persists after reducing the residual.
 
-## Dissipative ring
+## Spin flips on a ring of four sites (arXiv:1206.3102)
 
-[Kraus and Osborne](https://arxiv.org/abs/1206.3102v2) compare spin flips
-on a four-site ring. The reference starts in the interacting ground state.
-QuTiP builds the Liouvillian and SciPy applies its exponential. For a finite
-projection interval $h$ the Gaussian approximation evolves that correlated
-state for one interval before replacing it with the Gaussian of the same
-covariance. The adjoint channel then propagates the occupation observables
-between projections. This differs from starting with a Gaussian at time zero.
-
-[The eight static spin correlations](1206_3102_fig2_comparison.csv)
-in Fig. 2(a) agree within reading precision. Of the 69 time-dependent
-readings of the exact evolution, all 69 agree when elapsed time is
-$t=x-1$ and 47 agree at $t=x$. The static observations contribute
-to neither count.
-
-The [interval comparison](1206_3102_projection_intervals.csv) tests both
-initializations. Select $h=0.05$ from the early covariance discrepancies,
-then compare the [remaining observables](1206_3102_fig2_comparison.csv).
-The five Gaussian coordinates at the origin remain inconsistent. In particular
-the two initial spin counts sum to less than four. The [metric calculation](1206_3102_alpha.csv)
-checks the tangent projection on a separate dimer.
-
-[The sum of the two populations](1206_3102_spin_counts.csv) tests the
-initial point without a model for the Gaussian approximation. At the first
-two common abscissae the sums are $3.32410\pm0.04428$ and
-$4.00000\pm0.04428$. Their intervals are disjoint. The latter and all
-126 subsequent common readings are consistent with total number four.
-
-There is also a simple check on the rate. Put $q=\langle N_\downarrow\rangle/L$
-and $d=L^{-1}\sum_x\langle n_{x\uparrow}n_{x\downarrow}\rangle$.
-A down spin can flip only if its site contains no up spin. Thus
-$\dot q=-\kappa(q-d)$. In the initial correlated ground state the slope
-of $\langle N_\downarrow\rangle$ is $-1.712675\kappa$.
-In a homogeneous normal Gaussian state with no spin coherence and mean
-density one, Wick's rule gives $d=q(1-q)$. If initially $q=1/2$ then
+This section repeats Fig. 2 and tests Theorem 1 of C. V. Kraus and T. J. Osborne, _Phys. Rev. A_ **86**, 062115 (2012), [arXiv:1206.3102v2](https://arxiv.org/abs/1206.3102v2). Fermions on a ring of $L=4$ sites flip their spins from down to up with the rate $\kappa$. Their density matrix obeys
 
 $$
- q(t)=\frac{1}{2+\kappa t},\qquad
- C(t)=C_\infty+2q(t)\thinspace[C(0)-C_\infty].
+\partial_t\rho=-i[H,\rho]+\kappa\sum_x\left(j_x\rho j_x^\dagger-\frac12\lbrace j_x^\dagger j_x,\rho\rbrace\right),\qquad j_x=a^\dagger_{x\uparrow}a_{x\downarrow},
 $$
 
-Here $C$ is the one-body density matrix and $C_\infty$ is the projector
-onto the up orbitals. Each spin block commutes with the uniform hopping.
-The off-site matrix elements decay at rate $\kappa q$ in both blocks.
-At $\kappa t=1$ the continuous Gaussian solution gives
-$\langle N_\downarrow\rangle=4/3$, compared with $1.31780$ for projections
-spaced by $0.05/\kappa$ starting after the first interval.
-For the staggered determinant the sites have different initial spin
-densities and the homogeneous formula fails, giving a discrepancy of
-$0.19946$ at this time.
+$$
+H=J\sum_{x,\sigma}\left(a^\dagger_{x\sigma}a_{x+1,\sigma}+a^\dagger_{x+1,\sigma}a_{x\sigma}\right)+u\sum_xn_{x\uparrow}n_{x\downarrow}+\mu\sum_{x,\sigma}n_{x\sigma}.
+$$
+
+The paper writes only the first of the two hopping terms. The hopping $J$ is the unit of energy, and $u=4$, $\mu=-2$ and $\kappa=1$. The evolution begins in the ground state $\rho_0$ with four fermions.
+
+The paper approximates $\rho(t)$ by a Gaussian state $\rho_G(t)$. The rate of change of $\rho_G$ is the right-hand side of the equation above for $\rho_G$, projected on the tangent space of the Gaussian states. By Theorem 1 the result is the same for a whole family of metrics, and it equals the following rule: after every time step the Gaussian state with the same mean values of all products $c_kc_l$ takes the place of the state. Here $c_k$ are the Majorana operators $a^\dagger+a$ and $-i(a^\dagger-a)$ of all sites and spins.
+
+- Fig. 2(a) shows the antiferromagnetic order of the ground state (squares) and the steady state, in which all spins point up (circles).
+- Fig. 2(b) shows the distances $\mathrm d\Gamma=\Vert\Gamma_{\rho_G}-\Gamma_\rho\Vert_2$ of the covariance matrices $\Gamma_{kl}=\frac i2\langle[c_k,c_l]\rangle$ and $\mathrm d\rho=\Vert\rho_G-\rho\Vert_2$ of the states. Both are Frobenius norms.
+- Fig. 2(c) shows the purities $\mathrm{tr}\thinspace\rho^2$ and $\mathrm{tr}\thinspace\rho_G^2$.
+- Fig. 2(d) shows the numbers of up spins and of down spins.
+
+Fig. 1 is a drawing of the projection.
+
+~~~sh
+python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage collect  # write the tables and draw, 20 seconds
+python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage plot     # draw from the tables
+~~~
+
+[Our figure](repro_1206_fig2.pdf) has the layout of the published one.
+
+| Table | Content |
+| --- | --- |
+| [`data_1206/correlations.csv`](data_1206/correlations.csv) | Fig. 2(a) |
+| [`data_1206/evolution.csv`](data_1206/evolution.csv) | Fig. 2(b) to (d) |
+| [`data_1206/time_steps.csv`](data_1206/time_steps.csv) | Root mean square of the differences from the published curves for several time steps |
+| [`data_1206/agreement.csv`](data_1206/agreement.csv) | Differences from the published points |
+| [`data_1206/metrics.csv`](data_1206/metrics.csv) | Test of Theorem 1 |
+| [`published_1206_3102_fig2.csv`](published_1206_3102_fig2.csv) | The published points, read by [`digitize_1206_3102.py`](digitize_1206_3102.py) |
+
+### Method
+
+**Exact evolution.** The density matrix connects only states with equal numbers of down spins and equal numbers of up spins, which leaves 4,900 of its 65,536 entries. QuTiP builds the generator as a sparse matrix, and SciPy applies its exponential.
+
+**Gaussian states.** The state stays the same under translations and under separate changes of the phases of the up spins and of the down spins. A Gaussian state with these symmetries is a mixture of the 256 states in which the occupation numbers of all momenta are fixed for both spins, and eight mean occupation numbers determine it. Each of the 256 states evolves exactly during one time step, which gives a table of the mean occupation numbers at the end of the step. The result of a step from any Gaussian state is the average of this table with the probabilities of the 256 states in that Gaussian state.
+
+**Slow relaxation of the Gaussian states.** A down spin can flip only on a site without an up spin. The density $q$ of the down spins therefore obeys $\partial_tq=-\kappa(q-d)$, where $d$ is the density of doubly occupied sites. The density of the up spins is $1-q$, and a Gaussian state with the symmetries above has $d=q(1-q)$. In the limit of short time steps this gives
+
+$$
+q(t)=\frac1{2+\kappa t},\qquad C(t)=C_\infty+2q(t)\thinspace[C(0)-C_\infty]
+$$
+
+for the matrix $C$ of the mean values $\langle a^\dagger_{x\sigma}a_{y\sigma}\rangle$, where $C_\infty$ belongs to the steady state. In the exact evolution the hopping separates the fermions on doubly occupied sites, and at late times the number of down spins decays exponentially. At $t=20/\kappa$ the exact purity in Fig. 2(c) is 0.998, and that of the Gaussian state is 0.48.
+
+**Theorem 1.** For a random Gaussian state of two sites the script projects $\partial_t\rho$ on the derivatives of the Gaussian states with respect to their 28 parameters. It uses the metrics $\Omega_\rho^\alpha(\sigma)=\frac12(\rho^{-\alpha}\sigma\rho^{\alpha-1}+\rho^{\alpha-1}\sigma\rho^{-\alpha})$ of the paper with $\alpha=0,\frac14,\frac12$. The mean values of all products $c_kc_l$ then change at the exact rates, up to $3\cdot10^{-15}$. At a state with an interaction in the exponent of the density matrix, the same projection has errors of 0.14, 0.07 and 0.04.
+
+### Settings that we inferred from the figure
+
+**Quantity in Fig. 2(a).** The paper does not define it. The mean values $\langle n_{1\uparrow}n_{x\downarrow}\rangle$ in the ground state agree with the squares up to 0.0002. For the steady state we draw $\langle n_{1\uparrow}n_{x\uparrow}\rangle=1$.
+
+**Time axis.** The published curves have corners at 1, 2, ..., 417 on the time axis. The published exact curves agree with ours if the corner at 1 is the initial state, so that the axis is shifted by one unit. Our figure uses the time $t$ itself.
+
+**Time step.** The paper does not state it. With 20 steps in the time $1/\kappa$ all curves agree after the first point. The differences in $\mathrm d\Gamma$ have a root mean square of 0.0005, compared with 0.0007 for 19 or 21 steps, 0.005 for 10 steps and 0.011 for 50 steps. In the limit of short time steps $\mathrm d\Gamma(2)$ is 1.27, while the published value is 1.15.
+
+**First step.** The published curves follow if the first step starts from the ground state and the first Gaussian state takes its place at $t=1/20$. If the evolution begins with the Gaussian state that belongs to $\rho_0$, the root mean square for $\mathrm d\Gamma$ is at least 0.0029 for every time step in `time_steps.csv`.
+
+### Comparison with the published figure
+
+The corners of the published curves lie on a grid with a spacing of 1/12 point. All differences in this table are smaller than the spacing. The table leaves out the points at $t=0$.
+
+| Curve | Points | Root mean square of the differences | Largest difference | Spacing of the grid |
+| --- | --- | --- | --- | --- |
+| 2(a), ground state | 4 | 0.0001 | 0.0002 | 0.0004 |
+| 2(b), $\mathrm d\Gamma$ | 197 | 0.0005 | 0.0010 | 0.0012 |
+| 2(b), $\mathrm d\rho$ | 198 | 0.0005 | 0.0010 | 0.0012 |
+| 2(c), exact | 28 | 0.0001 | 0.0003 | 0.0004 |
+| 2(c), Gaussian | 368 | 0.0002 | 0.0003 | 0.0004 |
+| 2(d), exact, each spin | 19 | 0.0007 | 0.0012 | 0.0016 |
+| 2(d), Gaussian, each spin | 127 | 0.0007 | 0.0013 | 0.0016 |
+
+**The first point of the Gaussian curves.** At $t=0$ the published Gaussian curves show 1.662 fermions of each spin, 3.324 instead of 4 in total. Their purity of 0.0025 is below 1/256 = 0.0039, the smallest value for a normalized density matrix on 256 states. Both numbers agree with the matrix $0.831\thinspace I/256$, where $I$ is the identity matrix. The published $\mathrm d\Gamma(0)$ and $\mathrm d\rho(0)$ agree with this matrix and with the maximally mixed state $I/256$. The later points do not depend on this one. Our curves begin with the state $I/256$.
+
+**Open question: origin of the factor 0.831.** The paper says only that "the initial state for the Gaussified evolution is a large distance from the ground state".
+
+### Differences from the benchmark page
+
+The [benchmark page](https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/) uses the tables `1206_3102_*.csv` and the file `1206_3102_fig2_data.nc` of [an earlier script](https://github.com/LionSR/gaussianx/blob/8749d933/benchmarks/kraus_hubbard/reproduce_1206_3102.py). Its curves for 20 steps agree with ours up to $2\cdot10^{-11}$ for $t\ge1$. The picture on the page has another layout and also shows the limit of short time steps.
 
 ## Computing the states
 
@@ -2031,7 +2066,7 @@ python benchmarks/kraus_hubbard/determinant_trials.py
 python benchmarks/kraus_hubbard/charge_sectors.py
 python benchmarks/kraus_hubbard/population_bounds.py --verify --profiles
 python benchmarks/kraus_hubbard/correlation_bounds.py
-python benchmarks/kraus_hubbard/reproduce_1206_3102.py
+python benchmarks/kraus_hubbard/reproduce_1206_3102.py --stage collect
 ```
 
 For parallel runs use a common compilation cache and run directory.
