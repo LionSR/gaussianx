@@ -36,9 +36,19 @@ import numpy as np
 import xarray as xr
 from figures_2611 import FIGURES
 
-from gaussianx import fock, plotting, solvers
+from gaussianx import fock, solvers
 from gaussianx.ed import to_quspin_hamiltonian
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli, stacked, write_data
+from gaussianx.experiment import (
+    Config,
+    Run,
+    SweepOptions,
+    draw_figures,
+    make_files,
+    read_data,
+    run_cli,
+    stacked,
+    write_data,
+)
 from gaussianx.gaussian import fermions
 from gaussianx.models.tv_beyond_mf import (
     TVLatticeSpec,
@@ -627,20 +637,13 @@ def files(cluster: bool) -> dict[str, tuple]:
     }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        pdf, webp = HERE / f"fig_2611_{name}.pdf", ASSETS / f"repro_2611_fig{name}.webp"
-        plotting.savefig(
-            draw(*(read_data(DATA / source, as_dict=True) for source in sources)), pdf, webp=webp, close=True
-        )
-
-
 class Options(SweepOptions):
     cluster: bool = False  # sampling up to L = 18 with long chains
 
 
 def main(options: Options) -> None:
+    pdf, webp = HERE / "fig_2611_{}.pdf", ASSETS / "repro_2611_fig{}.webp"
+    plot = partial(draw_figures, FIGURES, DATA, pdf, webp, as_dict=True)
     root = options.root or HERE / "runs"
     if options.cluster and options.stage == "collect":
         chains = dict.fromkeys(jax.tree.leaves(sampling(options.cluster)))  # each once

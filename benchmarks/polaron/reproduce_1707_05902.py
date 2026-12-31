@@ -12,6 +12,7 @@ from the electron.
 
 from collections.abc import Sequence
 from copy import replace
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -22,8 +23,8 @@ import pandas as pd
 import xarray as xr
 
 from figures_1707 import FIGURES
-from gaussianx import driver, minimizers, operator, plotting, polaron, solvers, vqs
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx import driver, minimizers, operator, polaron, solvers, vqs
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, read_data, run_cli
 from gaussianx.experiment.digitize import polyline_distance
 from gaussianx.gaussian import bosons
 from gaussianx.observable import spectra
@@ -446,14 +447,8 @@ FILES = {
 }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_1707_{name}.pdf", close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_1707_{}.pdf")
     make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 

@@ -25,8 +25,7 @@ import xarray as xr
 from figures_1702 import FIGURES, branch_weights, exponent, exponential_fit
 from jax import Array
 
-from gaussianx import plotting
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, run_cli
 from gaussianx.models.fermi_polaron import heavy_fda as fp
 from gaussianx.observable import spectra
 
@@ -239,14 +238,8 @@ def files() -> dict[str, tuple]:
     }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        pdf, webp = HERE / f"repro_1702_{name}.pdf", ASSETS / f"repro_1702_{name}.webp"
-        plotting.savefig(draw(*(read_data(HERE / source) for source in sources)), pdf, webp=webp, close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, HERE, HERE / "repro_1702_{}.pdf", ASSETS / "repro_1702_{}.webp")
     make_files(files(), HERE, options, root=HERE / "runs", plot=plot)
 
 

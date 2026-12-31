@@ -17,8 +17,9 @@ from typing import Any, Literal
 
 import jax
 
+from .. import plotting
 from .config import Config, load
-from .harness import write_data
+from .harness import read_data, write_data
 from .store import ROOT, Run, sweep
 
 
@@ -174,7 +175,7 @@ def make_files(
         Computes a configuration as in :func:`sweep`. The default is its method ``compute(run)``. The wall time
         is added to the metrics as ``seconds``, unless they have an entry with this name.
     plot : Callable or None, optional
-        Draws the figures from the files.
+        Draws the figures from the files, for example with :func:`draw_figures`.
 
     Examples
     --------
@@ -210,6 +211,43 @@ def make_files(
                 write_data(Path(data) / name, content() if runs is None else content(runs))
     if plot is not None:
         plot()
+
+
+def draw_figures(
+    figures: Mapping[Any, tuple],
+    data: str | Path,
+    pdf: str | Path,
+    webp: str | Path | None = None,
+    *,
+    as_dict: bool = False,
+) -> None:
+    r"""Draw figures from their data files and save them as PDF and WebP files.
+
+    Parameters
+    ----------
+    figures : Mapping[Any, tuple]
+        For the name of every figure a function and the names of its files. The function takes the contents
+        of the files from :func:`read_data` and returns the figure.
+    data : str or Path
+        Folder of the files.
+    pdf, webp : str or Path
+        Paths of the figures with ``{}`` in the place of the name. Without ``webp`` only PDF files are written.
+    as_dict : bool, optional
+        Option of :func:`read_data`.
+
+    Examples
+    --------
+    ::
+
+        FIGURES = {"energy": (draw_energy, "energy.csv"), "phases": (draw_phases, "lines.csv", "maps.nc")}
+        plot = partial(draw_figures, FIGURES, "data", "fig_{}.pdf")
+        make_files(FILES, "data", options, plot=plot)
+    """
+    with plotting.style():
+        for name, (draw, *files) in figures.items():
+            fig = draw(*(read_data(Path(data) / file, as_dict=as_dict) for file in files))
+            asset = None if webp is None else str(webp).format(name)
+            plotting.savefig(fig, str(pdf).format(name), webp=asset, close=True)
 
 
 def _choose(files: Mapping[str, tuple[Any, Callable]], wanted: set[str]) -> dict[str, list[Any]]:

@@ -23,9 +23,10 @@ Layer-4 pure-JAX/NumPy physics module (zero `tn` or `quimb` imports):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import permutations
 import math
 
 import jax
@@ -37,7 +38,14 @@ from .. import dynamics, fock
 from ..geometry import expm
 from ..lattice import power_law_coupling
 from ..operator.coupled import SpinBosonSystem
-from ..operator.terms import OperatorSum, boson_linear_word, boson_quadratic_word, local_spin_word, product_word
+from ..operator.terms import (
+    OperatorSum,
+    OperatorWord,
+    boson_linear_word,
+    boson_quadratic_word,
+    local_spin_word,
+    product_word,
+)
 
 # ---------------------------------------------------------------------------
 # Fundamental SI constants for 171Yb+ (CODATA 2018)
@@ -480,6 +488,32 @@ def _fock_space(cuts: tuple[int, ...]) -> fock.ProductSpace:
     return fock.ProductSpace((fock.SpinFock(len(cuts)), *(fock.BosonFock(1, c) for c in cuts)))
 
 
+def _fock_terms(
+    space: fock.ProductSpace, omega_0: Array, hopping: Array, coupling: Array, pairs: Iterable[tuple[int, int]]
+) -> tuple[list[OperatorWord], list[OperatorWord]]:
+    r"""Terms of the free and of the coupling part of the Hamiltonian in a basis of modes.
+
+    They are $\sum_i \omega_{0,i} \sigma_z^i / 2 + \sum_{kl} t_{kl} b_k^\dagger b_l$ and
+    $\sum_{ki} c_{ki} \sigma_x^i x_k$, with `hopping` $t$ and `coupling` $c$. Between different modes only the hopping
+    of `pairs` is included.
+    """
+    N = len(space.factors) - 1
+    sigma_x, _, sigma_z = space.factors[0].local_spin_ops(pauli=True, dtype=jnp.float64)
+    ladder = [mode.single_mode_ops(dtype=jnp.float64)[:2] for mode in space.factors[1:]]
+    position = boson_linear_word(jnp.array([1.0, 0.0]))
+
+    def spins(pauli: Array, coeff: Array):
+        return local_spin_word(np.arange(N)[:, None], jnp.broadcast_to(pauli, (N, 1, 2, 2)), coeff)
+
+    def term(factors: dict[int, object]):
+        return product_word(tuple(factors.get(i) for i in range(N + 1)), sector=space.sector)
+
+    free = [term({0: spins(sigma_z, 0.5 * omega_0)})]
+    free += [term({k + 1: boson_quadratic_word(hopping[k : k + 1, k : k + 1])}) for k in range(N)]
+    free += [hopping[k, l] * term({k + 1: ladder[k][1], l + 1: ladder[l][0]}) for k, l in pairs]
+    return free, [term({0: spins(sigma_x, coupling[k]), k + 1: position}) for k in range(N)]
+
+
 def rabi_hubbard_fock_operator(
     system: RabiHubbardSystem,
     *,
@@ -502,7 +536,6 @@ def rabi_hubbard_fock_operator(
     if len(cuts) != N or min(cuts) < 2:
         raise ValueError(f"Expected {N} mode cutoffs of at least 2, got {cuts}.")
 
-    # H = sum_i omega_0i/2 sigma_z^i + sum_kl hopping_kl b_k^dag b_l + sum_ki coupling_ki sigma_x^i x_k
     delta_k, V_modes = system.collective_modes()
     if mode_basis == "local":
         hopping, coupling = np.asarray(system.Omega), jnp.diag(system.g)
@@ -510,22 +543,9 @@ def rabi_hubbard_fock_operator(
         hopping, coupling = np.diag(delta_k), V_modes.T * system.g
 
     space = _fock_space(cuts)
-    sigma_x, _, sigma_z = space.factors[0].local_spin_ops(pauli=True, dtype=jnp.float64)
-    ladder = [mode.single_mode_ops(dtype=jnp.float64)[:2] for mode in space.factors[1:]]
-
-    def spins(pauli: Array, coeff: Array):
-        return local_spin_word(np.arange(N)[:, None], jnp.broadcast_to(pauli, (N, 1, 2, 2)), coeff)
-
-    def term(factors: dict[int, object]):
-        return product_word(tuple(factors.get(i) for i in range(N + 1)), sector=space.sector)
-
-    terms = [term({0: spins(sigma_z, 0.5 * system.omega_0)})]
-    for k in range(N):
-        terms.append(term({0: spins(sigma_x, coupling[k]), k + 1: boson_linear_word(jnp.array([1.0, 0.0]))}))
-        terms.append(term({k + 1: boson_quadratic_word(hopping[k : k + 1, k : k + 1])}))
-    for k, l in np.argwhere(hopping - np.diag(np.diag(hopping))):
-        terms.append(hopping[k, l] * term({k + 1: ladder[k][1], l + 1: ladder[l][0]}))
-    return space, fock.compile_operator(OperatorSum(tuple(terms)), space, mode="matvec"), cuts, V_modes
+    pairs = np.argwhere(hopping - np.diag(np.diag(hopping)))
+    free, coupled = _fock_terms(space, system.omega_0, hopping, coupling, pairs)
+    return space, fock.compile_operator(OperatorSum((*free, *coupled)), space, mode="matvec"), cuts, V_modes
 
 
 def rabi_hubbard_fock_observables(
@@ -676,32 +696,13 @@ def _exact_rabi_hubbard_fock_ramp_jit(
     r"""Compiled midpoint-Krylov propagator for a time-dependent coupling ramp $g(t)$."""
     N = len(cuts)
     space = _fock_space(cuts)
-    sigma_x, _, sigma_z = (
-        op.real for op in space.factors[0].local_spin_ops(pauli=True, dtype=jnp.complex128)
-    )
-    ladder = [mode.single_mode_ops(dtype=jnp.float64)[:2] for mode in space.factors[1:]]
-    coupling_unit = jnp.eye(N, dtype=jnp.float64) if mode_basis == "local" else V_modes.T
-
-    def spins(pauli: Array, coeff: Array):
-        return local_spin_word(np.arange(N)[:, None], jnp.broadcast_to(pauli, (N, 1, 2, 2)), coeff)
-
-    def term(factors: dict[int, object]):
-        return product_word(tuple(factors.get(i) for i in range(N + 1)), sector=space.sector)
-
-    h0_terms = [term({0: spins(sigma_z, 0.5 * omega_0)})]
-    hint_terms = []
-    x_quad = np.array([1.0, 0.0], dtype=np.float64)
-    for k in range(N):
-        h0_terms.append(term({k + 1: boson_quadratic_word(hopping[k : k + 1, k : k + 1])}))
-        hint_terms.append(term({0: spins(sigma_x, coupling_unit[k]), k + 1: boson_linear_word(x_quad)}))
     if mode_basis == "local":
-        for k in range(N):
-            for l in range(N):
-                if k != l:
-                    h0_terms.append(hopping[k, l] * term({k + 1: ladder[k][1], l + 1: ladder[l][0]}))
-
-    H0_mv = fock.compile_operator(OperatorSum(tuple(h0_terms)), space, mode="matvec").matvec
-    Hint_mv = fock.compile_operator(OperatorSum(tuple(hint_terms)), space, mode="matvec").matvec
+        unit_coupling, pairs = jnp.eye(N, dtype=jnp.float64), permutations(range(N), 2)
+    else:
+        unit_coupling, pairs = V_modes.T, ()
+    free, coupled = _fock_terms(space, omega_0, hopping, unit_coupling, pairs)
+    H0_mv = fock.compile_operator(OperatorSum(tuple(free)), space, mode="matvec").matvec
+    Hint_mv = fock.compile_operator(OperatorSum(tuple(coupled)), space, mode="matvec").matvec
 
     def step_g(p: Array, g_val: Array) -> Array:
         op = fock.FockOperator(

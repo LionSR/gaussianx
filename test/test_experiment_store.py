@@ -25,6 +25,7 @@ from gaussianx.experiment import (
     cache_or_run,
     data_root,
     digest,
+    draw_figures,
     dump,
     identity,
     load,
@@ -859,3 +860,21 @@ def test_make_files_with_a_function_that_saves_the_results_of_one_run(tmp_path: 
         make_files(files, tmp_path, SweepOptions(stage=stage), root=tmp_path / "runs", compute=compute)
     results = {"x": 4, "shift.by": 0.5, "largest": 3, "numbers": [0, 1, 2, 3]}
     assert read_data(tmp_path / "numbers.json") == results
+
+
+def test_draw_figures_gives_every_function_the_contents_of_its_files(tmp_path: Path):
+    pytest.importorskip("matplotlib")
+    from matplotlib.figure import Figure
+
+    def draw(numbers, *others):
+        seen.append((numbers["y"], len(others)))
+        fig = Figure()
+        fig.add_subplot().plot(numbers["y"])
+        return fig
+
+    seen = []
+    write_data(tmp_path / "a.json", {"y": [1, 2]})
+    figures = {"1": (draw, "a.json"), 2: (draw, "a.json", "a.json")}
+    draw_figures(figures, tmp_path, tmp_path / "fig_{}.pdf")
+    assert seen == [([1, 2], 0), ([1, 2], 1)]
+    assert sorted(path.name for path in tmp_path.glob("*.*")) == ["a.json", "fig_1.pdf", "fig_2.pdf"]

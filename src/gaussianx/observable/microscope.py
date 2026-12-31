@@ -1365,6 +1365,15 @@ def gaussian_spin_form_lower_bound(forms: Array) -> Array:
     return jnp.where(jnp.isfinite(bound), bound, jnp.nan)
 
 
+def _tripled(*correlations: Array) -> tuple[Array, ...]:
+    """Three times real spin correlations, all with the same shape and floating type."""
+    values = jnp.broadcast_arrays(*correlations)
+    if any(jnp.iscomplexobj(a) for a in values):
+        raise ValueError("Supply real spin correlations.")
+    dtype = jnp.result_type(*values, 1.0)
+    return tuple(3 * a.astype(dtype) for a in values)
+
+
 def gaussian_square_spin_margins(c10: Array, c11: Array, c20: Array) -> Array:
     r"""Test three square-lattice spin correlations for a Gaussian mixture.
 
@@ -1392,11 +1401,7 @@ def gaussian_square_spin_margins(c10: Array, c11: Array, c20: Array) -> Array:
     cosines are $u+v,u-v$, symmetrizing over the square. These Slater
     determinants realize the specified moments after spin averaging.
     """
-    x, y, z = jnp.broadcast_arrays(c10, c11, c20)
-    if any(jnp.iscomplexobj(a) for a in (x, y, z)):
-        raise ValueError("Supply real spin correlations.")
-    dtype = jnp.result_type(x, y, z, 1.0)
-    x, y, z = (3 * a.astype(dtype) for a in (x, y, z))
+    x, y, z = _tripled(c10, c11, c20)
     p, q = (1 + z + 2*y) / 4, (1 + z - 2*y) / 4
     return jnp.stack((p - x*x, q, 1 - p - q, 1 - 2*jnp.abs(x) + y), axis=-1)
 
@@ -1422,11 +1427,7 @@ def gaussian_diagonal_spin_margins(axial: Array, plus: Array, minus: Array) -> A
     with magnitudes $\sqrt{(1+Y)/2},\sqrt{(1+Z)/2}$. Mix the two
     relative signs to realize the prescribed mean $X$ of their product.
     """
-    x, y, z = jnp.broadcast_arrays(axial, plus, minus)
-    if any(jnp.iscomplexobj(a) for a in (x, y, z)):
-        raise ValueError("Supply real spin correlations.")
-    dtype = jnp.result_type(x, y, z, 1.0)
-    x, y, z = (3 * a.astype(dtype) for a in (x, y, z))
+    x, y, z = _tripled(axial, plus, minus)
     return jnp.stack((1 + y, 1 - y, 1 + z, 1 - z, (1 + y)*(1 + z) - 4*x*x), axis=-1)
 
 
@@ -1452,11 +1453,7 @@ def gaussian_rectangle_spin_margins(
     three-by-two rectangle with rows $(1,m,1)$ and $s(1,m,1)$, for
     every real $m$. The last uses $(1,0,-1)$ in place of $(1,m,1)$.
     """
-    values = jnp.broadcast_arrays(c10, c11, c20, c21)
-    if any(jnp.iscomplexobj(a) for a in values):
-        raise ValueError("Supply real spin correlations.")
-    dtype = jnp.result_type(*values, 1.0)
-    x, y, z, v = (3 * a.astype(dtype) for a in values)
+    x, y, z, v = _tripled(c10, c11, c20, c21)
 
     def margins(sign):
         a, b = 1 + sign*x, 1 + z + sign*(x + v)

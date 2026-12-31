@@ -21,8 +21,8 @@ import pandas as pd
 import xarray as xr
 
 from figures_2105 import FIGURES
-from gaussianx import fock, plotting, quadrature
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, run_cli
+from gaussianx import fock, quadrature
+from gaussianx.experiment import Config, Run, SweepOptions, draw_figures, make_files, read_data, run_cli
 from gaussianx.models import waveguide_qed as wq
 from gaussianx.transformations import gaussian_convolved_potential
 
@@ -422,14 +422,8 @@ FILES = {
 }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_2105_{name}.pdf", webp=ASSETS / f"repro_2105_{name}.webp", close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_2105_{}.pdf", ASSETS / "repro_2105_{}.webp")
     make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 

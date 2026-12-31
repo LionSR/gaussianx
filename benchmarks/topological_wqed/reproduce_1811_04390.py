@@ -22,8 +22,18 @@ import pandas as pd
 import xarray as xr
 
 from figures_1811 import FIGURES
-from gaussianx import fock, plotting, solvers
-from gaussianx.experiment import Config, Run, SweepOptions, make_files, read_data, records, run_cli, stacked
+from gaussianx import fock, solvers
+from gaussianx.experiment import (
+    Config,
+    Run,
+    SweepOptions,
+    draw_figures,
+    make_files,
+    read_data,
+    records,
+    run_cli,
+    stacked,
+)
 from gaussianx.models.topological_wqed import SSHBath, dipolar_spin_chain, scattering, ssh_hamiltonian
 from gaussianx.observable import resolvent
 
@@ -423,14 +433,8 @@ FILES = {
 }
 
 
-@plotting.style()
-def plot() -> None:
-    for name, (draw, *sources) in FIGURES.items():
-        fig = draw(*(read_data(DATA / source) for source in sources))
-        plotting.savefig(fig, HERE / f"repro_1811_{name}.pdf", webp=ASSETS / f"repro_1811_{name}.webp", close=True)
-
-
 def main(options: SweepOptions) -> None:
+    plot = partial(draw_figures, FIGURES, DATA, HERE / "repro_1811_{}.pdf", ASSETS / "repro_1811_{}.webp")
     make_files(FILES, DATA, options, root=HERE / "runs", plot=plot)
 
 
