@@ -51,6 +51,17 @@ class _Root(_Jet):
     """
 
 
+@jax.custom_jvp
+def _vanishing(x: Array) -> Array:
+    """Zero for an `x` that is known to be zero, with the derivatives of `x`. Without derivatives, `x` is not computed."""
+    return jnp.zeros_like(x)
+
+
+@_vanishing.defjvp
+def _derivative_of_vanishing(primals, tangents):
+    return _vanishing(*primals), tangents[0]
+
+
 def _is_inexact(x: Any) -> bool:
     return jnp.issubdtype(jnp.result_type(x), jnp.inexact)
 
@@ -109,21 +120,20 @@ def _operation(eqn: Any, inputs: list, weights: Array) -> list:
         or (name == "triangular_solve" and places == [1])
     )
     pushed = push(*laplacian)
+    roots = [isinstance(v, _Root) for v in jets]
     if linear:
         slopes = jax.vmap(push)(*first)
     elif name == "dot_general":
-        roots = [isinstance(v, _Root) for v in jets]
         if any(roots):
-            slopes = [jnp.zeros((len(weights), *pushed[0].shape), pushed[0].dtype)]
-            pushed = [jnp.zeros_like(pushed[0])]
+            slopes, pushed = [0], [0]
             for k in (0, 1):
-                if not roots[1 - k]:
+                keep = _vanishing if roots[1 - k] else lambda v: v
 
-                    def times(x, k=k):
-                        return apply(*(x if i == k else v for i, v in enumerate(values)))[0]
+                def times(x, k=k):
+                    return apply(*(x if i == k else v for i, v in enumerate(values)))[0]
 
-                    slopes[0] += jax.vmap(times)(first[k])
-                    pushed[0] += times(laplacian[k])
+                slopes[0] += keep(jax.vmap(times)(first[k]))
+                pushed[0] += keep(times(laplacian[k]))
         else:
             slopes = jax.vmap(push)(*first)
         # The products are summed over the directions at once, without storing one per direction.
@@ -137,8 +147,9 @@ def _operation(eqn: Any, inputs: list, weights: Array) -> list:
         slopes, second = jax.vmap(curved)(*first)
         pushed = [p + jnp.tensordot(weights.astype(s.dtype), s, 1) for p, s in zip(pushed, second, strict=True)]
     derivatives = iter(zip(slopes, pushed, strict=True))
-    kind = _Root if name == "dot_general" and any(isinstance(v, _Root) for v in jets) else _Jet
-    return [kind(y, *next(derivatives)) if keep else y for y, keep in zip(apply(*values), smooth, strict=True)]
+    if name == "dot_general" and any(roots):
+        return [_Root(_vanishing(apply(*values)[0]), *next(derivatives))]
+    return [_Jet(y, *next(derivatives)) if keep else y for y, keep in zip(apply(*values), smooth, strict=True)]
 
 
 def _scan(eqn: Any, inputs: list, weights: Array) -> list:
@@ -182,7 +193,7 @@ def _evaluate(jaxpr: Any, constants: list, arguments: list, weights: Array) -> l
             out = _bind(eqn, [inputs[0].value])  # still a barrier for derivatives of the result
             constant_of[id(eqn.outvars[0])] = eqn.invars[0]
         elif name == "sub" and constant_of.get(id(eqn.invars[1])) is eqn.invars[0]:
-            out = [_Root(jnp.zeros_like(inputs[0].value), inputs[0].first, inputs[0].laplacian)]
+            out = [_Root(_vanishing(inputs[0].value - inputs[1]), *inputs[0][1:])]
         elif name == "optimization_barrier":
             out = jax.lax.optimization_barrier(inputs)
         elif name in ("jit", "pjit"):

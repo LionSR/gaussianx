@@ -76,3 +76,17 @@ def test_forward_laplacian_agrees_with_nested_derivatives(f):
 def test_stop_gradient_holds_for_derivatives_of_the_laplacian():
     laplacian = lambda x: forward_laplacian(lambda y: jax.lax.stop_gradient(y[0]) * y[0] ** 2, x, jnp.ones(1))[2]
     np.testing.assert_array_equal(jax.grad(laplacian)(jnp.ones(1)), 0)
+
+
+def test_derivatives_of_the_laplacian_with_factors_of_value_zero():
+    with jax.enable_x64():
+        x, weights = jnp.asarray(X), jnp.asarray(WEIGHTS)
+
+        def f(x):
+            M = matrix(x)
+            change = M - jax.lax.stop_gradient(M)
+            return jnp.trace(change @ matrix(x**2) + M @ change @ change).real
+
+        nested = lambda x: weights @ jnp.diagonal(jax.jacfwd(jax.jacfwd(f))(x))
+        laplacian = lambda x: forward_laplacian(f, x, weights)[2]
+        np.testing.assert_allclose(jax.grad(laplacian)(x), jax.grad(nested)(x), rtol=1e-10)
