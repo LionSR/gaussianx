@@ -252,7 +252,7 @@ def test_occupations_and_a_coordinate_sampled_together():
 
 
 def test_electric_energy_on_su2_links_is_the_casimir():
-    r"""A Wilson line in spin $j$ through two links has energy $2j(j+1)$; links are unit quaternions."""
+    r"""A Wilson line in spin $j$ has energy $j(j+1)$ on each of two links, here with weights 1 and 2; links are unit quaternions."""
 
     def multiply(a, b):
         return jnp.concatenate((a[:1] * b[:1] - a[1:] @ b[1:][:, None], a[0] * b[1:] + b[0] * a[1:] + jnp.cross(a[1:], b[1:])))
@@ -268,13 +268,14 @@ def test_electric_energy_on_su2_links_is_the_casimir():
 
     links = np.random.default_rng(5).normal(size=(6, 2, 4))
     x = jnp.asarray((links / np.linalg.norm(links, axis=-1, keepdims=True)).reshape(6, 8))
-    for twice_j, energy in ((1, 1.5), (2, 4.0)):
+    for twice_j, energy in ((1, 2.25), (2, 6.0)):
 
         class Line:
             log_kernel = staticmethod(lambda a, b, j=twice_j: log_character(j, a) + jnp.conj(log_character(j, b)))
 
-        values = local.local_value((local.Kinetic(jnp.ones(6), move),), Line, x)
-        np.testing.assert_allclose(values, energy, atol=1e-8)
+        for batch in (None, 4):
+            values = local.local_value((local.Kinetic(jnp.repeat(jnp.array([1.0, 2.0]), 3), move, batch),), Line, x)
+            np.testing.assert_allclose(values, energy, atol=1e-8)
 
 
 def test_operators_that_act_on_both_registers():
