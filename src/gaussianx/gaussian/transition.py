@@ -772,7 +772,7 @@ def _hfb_pair_insertion(U: Array, V: Array, dU: Array, dV: Array) -> tuple[Array
     inv = lax.stop_gradient(jnp.linalg.inv(U))
     inv = jnp.where(jnp.all(jnp.isfinite(inv), axis=(-2, -1), keepdims=True), inv, 0.0)
     # Same value, but with the derivative of U^{-1}, so that second derivatives are right.
-    _, inv = pfaffian._det_inv_from_precomp(U, jnp.ones(U.shape[:-2], dtype=U.dtype), inv)
+    _, inv = pfaffian._with_inverse(1.0, U, jnp.ones(U.shape[:-2], dtype=U.dtype), inv)
     g = jnp.einsum("...ij,...jk,...ki->...", inv, V.conj(), Y)
     return A, -jnp.linalg.trace(X).imag - 0.5 * g.imag
 

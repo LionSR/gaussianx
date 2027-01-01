@@ -31,6 +31,7 @@ from .spaces import (
     ProductSpace,
     SpinFock,
     _as_fock_space,
+    _embed,
 )
 
 
@@ -369,7 +370,7 @@ def partial_trace(
 ) -> Array:
     r"""Compute the exact reduced density matrix $\rho_A = \mathrm{Tr}_B(\rho)$ keeping `keep`.
 
-    - On full `FermionFock(N)`: `keep` indexes individual modes $0, \dots, N - 1$ and applies
+    - On `FermionFock(N)` and `FermionFock(N, K)`: `keep` indexes individual modes $0, \dots, N - 1$ and applies
       the exact fermionic swap sign $(-1)^{\sum_{a \in A,\, b \in B,\, a > b} n_a n_b}$
       (and any internal inversion sign if `keep` is reordered) before tracing out $B$.
     - On `SpinSectorSpace` / `FermionFock(2*N, (n_dn, n_up))`: `keep` indexes the two spin
@@ -377,79 +378,39 @@ def partial_trace(
     - On `BosonFock(..., total_cutoff=False)` and `SpinFock`: `keep` indexes individual modes/sites.
     - On `ProductSpace`: `keep` indexes the top-level product factors $0, \dots, K - 1$.
     """
-    keep_t = tuple(int(i) for i in keep)
-    if len(set(keep_t)) != len(keep_t):
-        raise ValueError(f"keep indices must be distinct, got {keep_t}.")
+    keep = tuple(int(i) for i in keep)
+    if len(set(keep)) != len(keep):
+        raise ValueError(f"keep indices must be distinct, got {keep}.")
+    state, space = jnp.asarray(state), _as_fock_space(space)
+    if not isinstance(space, (ProductSpace, FermionFock, BosonFock, SpinFock)):
+        raise TypeError(f"Unsupported space type {type(space).__name__} in partial_trace.")
+    if isinstance(space, BosonFock) and space.total_cutoff:
+        raise ValueError(
+            "partial_trace across individual modes requires per-mode BosonFock (total_cutoff=False); "
+            "for subsystem traces across factors, wrap in ProductSpace."
+        )
+    pure = not _is_density_matrix(state, space.dim)
+    if pure:
+        state = state.reshape(-1)
 
-    st = jnp.asarray(state)
-    fspace = _as_fock_space(space)
+    full = space
+    if isinstance(space, FermionFock) and isinstance(space.n_particles, int):
+        full = FermionFock(space.n_modes)
+    elif isinstance(space, SpinFock) and not space.is_full:
+        full = SpinFock(space.n_sites)
+    if full is not space:  # a sector of fixed number is not a product of its sites
+        state = _embed(state, space.states, full.dim)
+        if not pure:  # the rows as well
+            state = _embed(state.T, space.states, full.dim).T
 
-    if isinstance(fspace, ProductSpace):
-        n_fac = len(fspace.factors)
-        if any(i < 0 or i >= n_fac for i in keep_t):
-            raise ValueError(f"keep indices {keep_t} out of range [0, {n_fac}).")
-        rest = tuple(i for i in range(n_fac) if i not in keep_t)
-        return _trace_axes(st, fspace.factor_dims, keep_t + rest, len(keep_t))
-
-    if isinstance(fspace, FermionFock):
-        if fspace.is_full:
-            n = fspace.n_modes
-            if any(i < 0 or i >= n for i in keep_t):
-                raise ValueError(f"keep indices {keep_t} out of range [0, {n}).")
-            rest = tuple(i for i in range(n) if i not in keep_t)
-            perm = keep_t + rest
-            signs = _fermion_reorder_signs(n, perm)
-            if _is_density_matrix(st, fspace.dim):
-                st_signed = (signs[:, None] * st) * signs[None, :]
-            else:
-                st_signed = signs * st.reshape(-1)
-            return _trace_axes(st_signed, (2,) * n, perm, len(keep_t))
-
-        if fspace.is_spin_sector:
-            sp = fspace.as_spin_sector()
-            if any(i not in (0, 1) for i in keep_t):
-                raise ValueError(
-                    f"On SpinSectorSpace, keep indexes spin factors 0 (down) or 1 (up); got {keep_t}."
-                )
-            rest = tuple(i for i in (0, 1) if i not in keep_t)
-            return _trace_axes(st, sp.shape, keep_t + rest, len(keep_t))
-
-        # Fixed total-K FermionFock(N, K): scatter into full 2^N space and trace with exact JW signs
-        n = fspace.n_modes
-        if any(i < 0 or i >= n for i in keep_t):
-            raise ValueError(f"keep indices {keep_t} out of range [0, {n}).")
-        full_sp = FermionFock(n)
-        with jax.ensure_compile_time_eval():
-            occ_np = np.asarray(fspace.occupations, dtype=np.int64)
-        shifts = np.arange(n - 1, -1, -1, dtype=np.int64)
-        full_idx = jnp.asarray(np.sum(occ_np << shifts[None, :], axis=1), dtype=jnp.int32)
-        if _is_density_matrix(st, fspace.dim):
-            rho_full = jnp.zeros((full_sp.dim, full_sp.dim), dtype=st.dtype)
-            rho_full = rho_full.at[full_idx[:, None], full_idx[None, :]].add(st)
-            return partial_trace(rho_full, full_sp, keep_t)
-        psi_full = jnp.zeros((full_sp.dim,), dtype=st.dtype).at[full_idx].add(st.reshape(-1))
-        return partial_trace(psi_full, full_sp, keep_t)
-
-    if isinstance(fspace, BosonFock):
-        if fspace.total_cutoff:
-            raise ValueError(
-                "partial_trace across individual modes requires per-mode BosonFock (total_cutoff=False); "
-                "for subsystem traces across factors, wrap in ProductSpace."
-            )
-        n = fspace.n_modes
-        if any(i < 0 or i >= n for i in keep_t):
-            raise ValueError(f"keep indices {keep_t} out of range [0, {n}).")
-        rest = tuple(i for i in range(n) if i not in keep_t)
-        return _trace_axes(st, fspace.local_dims, keep_t + rest, len(keep_t))
-
-    if isinstance(fspace, SpinFock):
-        n = fspace.n_sites
-        if any(i < 0 or i >= n for i in keep_t):
-            raise ValueError(f"keep indices {keep_t} out of range [0, {n}).")
-        rest = tuple(i for i in range(n) if i not in keep_t)
-        return _trace_axes(st, fspace.local_dims, keep_t + rest, len(keep_t))
-
-    raise TypeError(f"Unsupported space type {type(space).__name__} in partial_trace.")
+    dims = full.factor_dims if isinstance(full, ProductSpace) else full.local_dims
+    if any(not 0 <= i < len(dims) for i in keep):
+        raise ValueError(f"keep indices {keep} out of range [0, {len(dims)}).")
+    perm = keep + tuple(i for i in range(len(dims)) if i not in keep)
+    if isinstance(full, FermionFock) and full.is_full:
+        signs = _fermion_reorder_signs(full.n_modes, perm)
+        state = signs * state if pure else signs[:, None] * state * signs
+    return _trace_axes(state, dims, perm, len(keep))
 
 
 def vn_entropy(rho: Array, *, units: str = "nats") -> Array:

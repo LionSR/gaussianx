@@ -28,6 +28,7 @@ import jax.numpy as jnp
 from jax import Array
 import numpy as np
 
+from ..gaussian import fock_slater
 from ..group import su2
 from ..vqs.exact_sector import SpinSectorSpace, hopping_transitions, spin_sector_basis
 
@@ -123,6 +124,11 @@ def _kron_list(factors: Sequence[Array]) -> Array:
     for factor in factors[1:]:
         out = jnp.kron(out, factor)
     return out
+
+
+def _embed(psi: Array, states: np.ndarray, dim: int) -> Array:
+    """Return vectors `psi` of shape `(..., len(states))` in a space of `dim` states that contains `states`."""
+    return jnp.zeros((*psi.shape[:-1], dim), dtype=psi.dtype).at[..., states].add(psi)
 
 
 @lru_cache(maxsize=32)
@@ -396,14 +402,22 @@ class FermionFock:
             f"Fock vacuum is not contained in particle sector n_particles={self.n_particles!r}."
         )
 
+    @property
+    def states(self) -> np.ndarray:
+        """Indices of the basis states in the full space `FermionFock(n_modes)`, of shape `(dim,)`."""
+        if self.is_full:
+            return np.arange(self.dim)
+        powers = 1 << np.arange(self.n_modes)[::-1]
+        if isinstance(self.n_particles, int):
+            return powers[fock_slater.sector_indices(self.n_modes, self.n_particles)].sum(axis=1)
+        n, (n_dn, n_up) = self.n_sites, self.n_particles
+        down = powers[fock_slater.sector_indices(n, n_dn)].sum(axis=1)
+        up = powers[n + fock_slater.sector_indices(n, n_up)].sum(axis=1)
+        return np.add.outer(down, up).ravel()
+
     def to_full(self, psi: Array) -> Array:
         r"""Return `psi` of shape `(..., dim)` as vectors of the full space `FermionFock(n_modes)`."""
-        if self.is_full:
-            return psi
-        with jax.ensure_compile_time_eval():
-            occupied = np.asarray(self.occupations, dtype=np.int64)
-        states = occupied @ (1 << np.arange(self.n_modes)[::-1])
-        return jnp.zeros((*psi.shape[:-1], 1 << self.n_modes), dtype=psi.dtype).at[..., states].add(psi)
+        return psi if self.is_full else _embed(psi, self.states, 1 << self.n_modes)
 
     def apply_c(self, psi: Array, m: int) -> Array:
         r"""Return $c_m|\psi\rangle$ in $O(D)$ for `psi` of shape `(..., dim)` in the full space."""

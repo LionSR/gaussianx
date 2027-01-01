@@ -66,17 +66,14 @@ def projected_energy_variance(
         a = jax.tree.map(lambda x: x[:, None], a)
         return tuple(x @ w_q for x in _overlap_h_h2_pair(operator, a, b_imgs))
 
-    S_p, H_p, H2_p = pairwise_batched(
-        _pair_all, branches, kets=transformed, chunk_size=chunk_size
-    )
-    S_p = 0.5 * (S_p + S_p.conj().mT)
-    H_p = 0.5 * (H_p + H_p.conj().mT)
-    H2_p = 0.5 * (H2_p + H2_p.conj().mT)
-    c = state.coeffs
-    norm2 = jnp.real(jnp.vdot(c, S_p @ c))
-    E = jnp.real(jnp.vdot(c, H_p @ c)) / norm2
-    E2 = jnp.real(jnp.vdot(c, H2_p @ c)) / norm2
-    return E2 - E * E
+    matrices = pairwise_batched(_pair_all, branches, kets=transformed, chunk_size=chunk_size)
+    return _variance_from_matrices(state.coeffs, *matrices)
+
+
+def _variance_from_matrices(c: Array, S: Array, H: Array, H2: Array) -> Array:
+    """Variance of $H$ in the sum of branches with coefficients `c`, from the matrices of 1, $H$ and $H^2$."""
+    norm2, energy, square = (jnp.real(jnp.vdot(c, matrix @ c)) for matrix in (S, H, H2))
+    return square / norm2 - (energy / norm2) ** 2
 
 
 # ---------------------------------------------------------------------------
@@ -464,14 +461,8 @@ def energy_variance(
     Returns total variance in energy squared (divide by $N$ for per-site variance).
     """
     if isinstance(state, GaussianSum):
-        S_mat, H_mat, H2_mat = hamiltonian_squared_matrix(
-            operator, state, chunk_size=chunk_size
-        )
-        c = state.coeffs
-        norm2 = jnp.real(jnp.vdot(c, S_mat @ c))
-        E = jnp.real(jnp.vdot(c, H_mat @ c)) / norm2
-        E2 = jnp.real(jnp.vdot(c, H2_mat @ c)) / norm2
-        return E2 - E * E
+        matrices = hamiltonian_squared_matrix(operator, state, chunk_size=chunk_size)
+        return _variance_from_matrices(state.coeffs, *matrices)
 
     if isinstance(state, GaussianMixture):
         p = state.probabilities

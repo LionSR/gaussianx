@@ -582,53 +582,13 @@ class PeriodicLattice:
     @classmethod
     def dimer(cls) -> PeriodicLattice:
         r"""2-site 1D single-bond dimer (1 undirected bond, $q \in \{0, \pi\}$)."""
-        coords = np.array([[0], [1]], dtype=np.int64)
-        q_grid = np.array([[0.0], [np.pi]], dtype=np.float64)
-        pos_bond_dirs = np.array([[1]], dtype=np.int64)
-        # Single undirected bond: periodic 1-dir bond d=+1 (wrapping 0->1 and 1->0)
-        # gives H_kin = -t (c_1† c_0 + c_0† c_1) with 1 - cos(q·1).
-        neighbors = np.array([[1], [0]], dtype=np.int64)
-        pos_neighbors = np.array([[1], [0]], dtype=np.int64)
-        neg_neighbors = np.array([[1], [0]], dtype=np.int64)
-        bond_dirs_1 = np.array([[1]], dtype=np.int64)
-        return cls._finalize(
-            name="dimer_2",
-            coords=coords,
-            q_grid=q_grid,
-            bond_dirs=bond_dirs_1,
-            pos_bond_dirs=pos_bond_dirs,
-            neighbors=neighbors,
-            pos_neighbors=pos_neighbors,
-            neg_neighbors=neg_neighbors,
-            is_dimer=True,
-        )
+        ends = np.arange(2)[:, None]
+        return cls._create("dimer_2", ends, np.pi * ends, ends[::-1], is_dimer=True)
 
     @classmethod
     def chain(cls, n_sites: int) -> PeriodicLattice:
         r"""1D periodic chain of $N$ sites (`n_sites` $\ge 2$; `n_sites=2` is a 1-bond dimer)."""
-        if n_sites == 2:
-            return cls.dimer()
-        if n_sites < 2:
-            raise ValueError("Require n_sites >= 2.")
-        coords = np.arange(n_sites, dtype=np.int64)[:, None]
-        q_vals = _wrap_angle_pi(2.0 * np.pi * np.arange(n_sites, dtype=np.float64) / n_sites)
-        q_grid = q_vals[:, None]
-        bond_dirs = np.array([[1], [-1]], dtype=np.int64)
-        pos_bond_dirs = np.array([[1]], dtype=np.int64)
-        idx = np.arange(n_sites, dtype=np.int64)
-        p_nb = ((idx + 1) % n_sites)[:, None]
-        n_nb = ((idx - 1) % n_sites)[:, None]
-        neighbors = np.concatenate([p_nb, n_nb], axis=1)
-        return cls._finalize(
-            name=f"chain_{n_sites}",
-            coords=coords,
-            q_grid=q_grid,
-            bond_dirs=bond_dirs,
-            pos_bond_dirs=pos_bond_dirs,
-            neighbors=neighbors,
-            pos_neighbors=p_nb,
-            neg_neighbors=n_nb,
-        )
+        return cls.dimer() if n_sites == 2 else cls.hypercube((n_sites,), name=f"chain_{n_sites}")
 
     @classmethod
     def from_supercell(
@@ -639,98 +599,32 @@ class PeriodicLattice:
         name: str | None = None,
     ) -> PeriodicLattice:
         """Construct an arbitrary 2D periodic Bravais cluster from integer supercell vectors."""
-        T = np.array([[T1[0], T2[0]], [T1[1], T2[1]]], dtype=np.int64)
-        det = int(T[0, 0] * T[1, 1] - T[0, 1] * T[1, 0])
+        (a, c), (b, d) = T1, T2
+        det = a * d - b * c
         N = abs(det)
         if N < 2:
             raise ValueError(f"Supercell determinant must satisfy |det| >= 2, got {det}.")
-        sign_det = 1 if det > 0 else -1
-        # Exact integer adjugate: adj(T) @ T = det * I -> (sign_det * adj(T)) @ T = N * I
-        adj = sign_det * np.array([[T[1, 1], -T[0, 1]], [-T[1, 0], T[0, 0]]], dtype=np.int64)
+        # N times the inverse of the matrix with the columns T1 and T2
+        inverse = (1 if det > 0 else -1) * np.array([[d, -b], [-c, a]])
 
-        def canonical_key(rx: int, ry: int) -> tuple[int, int]:
-            u0 = int((adj[0, 0] * rx + adj[0, 1] * ry) % N)
-            u1 = int((adj[1, 0] * rx + adj[1, 1] * ry) % N)
-            return (u0, u1)
+        def residue(r):
+            """Equal for two vectors that differ by a period."""
+            return r @ inverse.T % N
 
-        # Enumerate all N distinct sites in a compact integer box around origin
-        bound = max(abs(T1[0]) + abs(T2[0]), abs(T1[1]) + abs(T2[1])) + 1
-        key_to_site: dict[tuple[int, int], int] = {}
-        coords_list: list[tuple[int, int]] = []
-        # Sort candidate points by distance from origin so coordinates are clean & canonical
-        candidates = [
-            (rx, ry)
-            for rx in range(-bound, bound + 1)
-            for ry in range(-bound, bound + 1)
-        ]
-        candidates.sort(key=lambda p: (p[0] * p[0] + p[1] * p[1], p[0] < 0, p[1] < 0, p[0], p[1]))
-        for rx, ry in candidates:
-            k = canonical_key(rx, ry)
-            if k not in key_to_site:
-                key_to_site[k] = len(coords_list)
-                coords_list.append((rx, ry))
-                if len(coords_list) == N:
-                    break
-        if len(coords_list) != N:
-            raise RuntimeError(f"Failed to enumerate {N} sites for supercell {T1}, {T2}.")
-        coords = np.asarray(coords_list, dtype=np.int64)
+        # Every site is the shortest vector of its class.
+        bound = max(abs(a) + abs(b), abs(c) + abs(d)) + 1
+        x, y = np.indices((2 * bound + 1, 2 * bound + 1)).reshape(2, -1) - bound
+        r = np.stack((x, y), axis=1)[np.lexsort((y, x, y < 0, x < 0, x**2 + y**2))]
+        _, first = np.unique(residue(r), axis=0, return_index=True)
+        coords = r[np.sort(first)]
+        site = np.empty((N, N), dtype=np.int64)
+        site[tuple(residue(coords).T)] = np.arange(N)
+        forward = np.stack([site[tuple(residue(coords + step).T)] for step in np.eye(2, dtype=np.int64)], axis=1)
 
-        # Build directed nearest-neighbor table for (+x, -x, +y, -y)
-        bond_dirs = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=np.int64)
-        pos_bond_dirs = np.array([[1, 0], [0, 1]], dtype=np.int64)
-        neighbors = np.zeros((N, 4), dtype=np.int64)
-        for i in range(N):
-            rx, ry = int(coords[i, 0]), int(coords[i, 1])
-            for d_idx, (dx, dy) in enumerate(bond_dirs):
-                neighbors[i, d_idx] = key_to_site[canonical_key(rx + int(dx), ry + int(dy))]
-        pos_neighbors = neighbors[:, [0, 2]]
-        neg_neighbors = neighbors[:, [1, 3]]
-
-        # Exact reciprocal momenta q = 2π (T^{-1})^T m = (2π / N) (sign_det * adj(T)^T) m
-        # Unique momenta correspond to integer m modulo T^T (i.e. B_int @ m mod N).
-        B_int = adj.T  # columns of T^{-T} * N
-        q_keys: set[tuple[int, int]] = set()
-        q_list: list[np.ndarray] = []
-        m_bound = N + 1
-        m_cands = [
-            (m0, m1)
-            for m0 in range(-m_bound, m_bound + 1)
-            for m1 in range(-m_bound, m_bound + 1)
-        ]
-        m_cands.sort(key=lambda p: (p[0] * p[0] + p[1] * p[1], p[0], p[1]))
-        for m0, m1 in m_cands:
-            num0 = int((B_int[0, 0] * m0 + B_int[0, 1] * m1) % N)
-            num1 = int((B_int[1, 0] * m0 + B_int[1, 1] * m1) % N)
-            if (num0, num1) not in q_keys:
-                q_keys.add((num0, num1))
-                q_vec = _wrap_angle_pi(2.0 * np.pi * np.array([num0, num1], dtype=np.float64) / N)
-                q_list.append(q_vec)
-                if len(q_list) == N:
-                    break
-        if len(q_list) != N:
-            raise RuntimeError(f"Failed to enumerate {N} reciprocal momenta.")
-        q_grid = np.asarray(q_list, dtype=np.float64)
-        # Canonical ordering: (0,0) first, then by |q|^2, then lexicographically
-        order = sorted(
-            range(N),
-            key=lambda idx: (
-                round(float(np.dot(q_grid[idx], q_grid[idx])), 10),
-                round(float(q_grid[idx, 0]), 10),
-                round(float(q_grid[idx, 1]), 10),
-            ),
-        )
-        q_grid = q_grid[order]
-        label = name or f"tilted_{N}_{T1[0]}_{T1[1]}_{T2[0]}_{T2[1]}"
-        return cls._finalize(
-            name=label,
-            coords=coords,
-            q_grid=q_grid,
-            bond_dirs=bond_dirs,
-            pos_bond_dirs=pos_bond_dirs,
-            neighbors=neighbors,
-            pos_neighbors=pos_neighbors,
-            neg_neighbors=neg_neighbors,
-        )
+        m = np.indices((N, N)).reshape(2, -1).T
+        q = _wrap_angle_pi(2 * np.pi * np.unique(m @ inverse % N, axis=0) / N)
+        q = q[np.lexsort((*np.round(q.T[::-1], 10), np.round(np.sum(q**2, axis=1), 10)))]
+        return cls._create(name or f"tilted_{N}_{a}_{c}_{b}_{d}", coords, q, forward)
 
     @classmethod
     def square(cls, lx: int, ly: int) -> PeriodicLattice:
@@ -756,51 +650,11 @@ class PeriodicLattice:
         N = math.prod(dims)
         if N < 2:
             raise ValueError(f"Hypercube must have at least 2 sites, got shape {shape!r}.")
-        d = len(dims)
-
-        # Row-major integer coordinates and wrapped BZ momenta
-        grids = np.meshgrid(*[np.arange(L, dtype=np.int64) for L in dims], indexing="ij")
-        coords = np.stack([g.ravel() for g in grids], axis=-1)
-
-        q_axes = [_wrap_angle_pi(2.0 * np.pi * np.arange(L, dtype=np.float64) / L) for L in dims]
-        q_grids = np.meshgrid(*q_axes, indexing="ij")
-        q_grid = np.stack([q.ravel() for q in q_grids], axis=-1)
-
-        # Directed bond vectors: (+e_0, -e_0, +e_1, -e_1, ...)
-        pos_bond_dirs = np.eye(d, dtype=np.int64)
-        bond_dirs = np.zeros((2 * d, d), dtype=np.int64)
-        for axis in range(d):
-            bond_dirs[2 * axis, axis] = 1
-            bond_dirs[2 * axis + 1, axis] = -1
-
-        # Row-major strides for O(N * d) neighbor table construction
-        strides = np.ones(d, dtype=np.int64)
-        for axis in range(d - 2, -1, -1):
-            strides[axis] = strides[axis + 1] * dims[axis + 1]
-
-        neighbors = np.zeros((N, 2 * d), dtype=np.int64)
-        for axis, L in enumerate(dims):
-            c_plus = coords.copy()
-            c_plus[:, axis] = (c_plus[:, axis] + 1) % L
-            neighbors[:, 2 * axis] = c_plus @ strides
-
-            c_minus = coords.copy()
-            c_minus[:, axis] = (c_minus[:, axis] - 1) % L
-            neighbors[:, 2 * axis + 1] = c_minus @ strides
-
-        pos_neighbors = neighbors[:, 0::2]
-        neg_neighbors = neighbors[:, 1::2]
-        label = name or ("hypercube_" + "x".join(str(L) for L in dims))
-        return cls._finalize(
-            name=label,
-            coords=coords,
-            q_grid=q_grid,
-            bond_dirs=bond_dirs,
-            pos_bond_dirs=pos_bond_dirs,
-            neighbors=neighbors,
-            pos_neighbors=pos_neighbors,
-            neg_neighbors=neg_neighbors,
-        )
+        coords = np.stack(np.unravel_index(np.arange(N), dims), axis=1)
+        q_grid = _wrap_angle_pi(2 * np.pi * coords / dims)
+        steps = np.eye(len(dims), dtype=np.int64)
+        forward = np.stack([np.ravel_multi_index((coords + step).T, dims, mode="wrap") for step in steps], axis=1)
+        return cls._create(name or "hypercube_" + "x".join(map(str, dims)), coords, q_grid, forward)
 
     @classmethod
     def tilted_8(cls) -> PeriodicLattice:
@@ -813,70 +667,49 @@ class PeriodicLattice:
         return cls.from_supercell((3, 1), (-1, 3), name="tilted_10")
 
     @classmethod
-    def _finalize(
-        cls,
-        *,
-        name: str,
-        coords: np.ndarray,
-        q_grid: np.ndarray,
-        bond_dirs: np.ndarray,
-        pos_bond_dirs: np.ndarray,
-        neighbors: np.ndarray,
-        pos_neighbors: np.ndarray,
-        neg_neighbors: np.ndarray,
-        is_dimer: bool = False,
+    def _create(
+        cls, name: str, coords: np.ndarray, q_grid: np.ndarray, forward: np.ndarray, *, is_dimer: bool = False
     ) -> PeriodicLattice:
+        """Lattice whose site `i` has the neighbor `forward[i, a]` one step along the axis `a`."""
         N, dim = coords.shape
-        # Locate q = 0 and q = (π, ..., π)
+        backward = np.argsort(forward, axis=0)  # the inverse permutation of every step
+        steps = np.eye(dim, dtype=np.int64)
+        bond_dirs, neighbors = steps, forward
+        if not is_dimer:
+            bond_dirs = np.stack((steps, -steps), axis=1).reshape(2 * dim, dim)
+            neighbors = np.stack((forward, backward), axis=2).reshape(N, 2 * dim)
+
         norms = np.linalg.norm(q_grid, axis=1)
-        q_idx_zero = int(np.argmin(norms))
-        if norms[q_idx_zero] > 1e-10:
-            raise RuntimeError("Reciprocal grid missing q = 0.")
-
-        pi_vec = np.full(dim, np.pi, dtype=np.float64)
-        pi_dists = np.linalg.norm(_wrap_angle_pi(q_grid - pi_vec[None, :]), axis=1)
-        q_idx_pi = int(np.argmin(pi_dists)) if float(np.min(pi_dists)) < 1e-10 else None
-
-        # Exact q -> -q permutation
-        q_neg_idx = np.zeros(N, dtype=np.int64)
-        for i in range(N):
-            neg_q = _wrap_angle_pi(-q_grid[i])
-            dists = np.linalg.norm(_wrap_angle_pi(q_grid - neg_q[None, :]), axis=1)
-            j = int(np.argmin(dists))
-            if dists[j] > 1e-10:
-                raise RuntimeError(f"Reciprocal grid not inversion symmetric for q={q_grid[i]}.")
-            q_neg_idx[i] = j
-
-        # Smallest nonzero |q| shell
-        nonzero = [i for i in range(N) if i != q_idx_zero]
-        if nonzero:
-            min_norm = min(float(norms[i]) for i in nonzero)
-            smallest_q = tuple(i for i in nonzero if abs(float(norms[i]) - min_norm) < 1e-8)
-        else:
-            smallest_q = ()
+        zero = int(np.argmin(norms))
+        others = np.flatnonzero(np.arange(N) != zero)
+        smallest = others[np.abs(norms[others] - norms[others].min()) < 1e-8]
+        from_pi = np.linalg.norm(_wrap_angle_pi(q_grid - np.pi), axis=1)
+        at_pi = int(np.argmin(from_pi))
+        # N q / 2 pi are integers, which a sort pairs with those of -q.
+        numbers = np.rint(N * q_grid / (2 * np.pi)).astype(np.int64)
+        opposite = np.empty(N, dtype=np.int64)
+        opposite[np.lexsort((-numbers % N).T)] = np.lexsort((numbers % N).T)
 
         # Unitary DFT matrix F[q, j] = exp(-i q · r_j) / sqrt(N)
-        phases = q_grid @ coords.T  # (N, N)
-        F_np = np.exp(-1j * phases) / math.sqrt(N)
-        if float(np.max(np.abs(F_np @ F_np.conj().T - np.eye(N)))) > 1e-11:
+        F = np.exp(-1j * (q_grid @ coords.T)) / math.sqrt(N)
+        if np.max(np.abs(F @ F.conj().T - np.eye(N))) > 1e-11:
             raise RuntimeError(f"Fourier matrix is not unitary for lattice {name}.")
-
         return cls(
             name=name,
             n_sites=N,
             dim=dim,
             coords=coords,
             q_grid=q_grid,
-            q_idx_zero=q_idx_zero,
-            q_idx_pi=q_idx_pi,
-            q_neg_idx=q_neg_idx,
-            smallest_q_indices=smallest_q,
+            q_idx_zero=zero,
+            q_idx_pi=at_pi if from_pi[at_pi] < 1e-10 else None,
+            q_neg_idx=opposite,
+            smallest_q_indices=tuple(smallest.tolist()),
             bond_dirs=bond_dirs,
-            pos_bond_dirs=pos_bond_dirs,
+            pos_bond_dirs=steps,
             neighbors=neighbors,
-            pos_neighbors=pos_neighbors,
-            neg_neighbors=neg_neighbors,
-            F_qr=jnp.asarray(F_np, dtype=complex),
+            pos_neighbors=forward,
+            neg_neighbors=backward,
+            F_qr=jnp.asarray(F, dtype=complex),
             is_dimer=is_dimer,
         )
 

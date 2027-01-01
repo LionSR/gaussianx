@@ -73,6 +73,7 @@ from .spaces import (
     SpinFock,
     _apply_local_matrix_on_axis,
     _as_fock_space,
+    _embed,
     _kron_list,
     _space_dim,
 )
@@ -331,13 +332,9 @@ def orbital_lift(U: Array, space: FermionFock) -> Array:
         return sector(space.n_particles)
     matrix = jnp.zeros((space.dim, space.dim), dtype=jnp.result_type(U, jnp.complex128))
     for k in range(m + 1):
-        ids = _fixed_k_indices(m, k)
+        ids = FermionFock(m, k).states
         matrix = matrix.at[ids[:, None], ids].add(sector(k))
     return matrix
-
-
-def _fixed_k_indices(m, k):
-    return np.sum(1 << (m - 1 - fock_slater.sector_indices(m, k)), axis=1, dtype=np.int32)
 
 
 def _orbital_tables(U: np.ndarray, occupations: Array) -> tuple[np.ndarray, np.ndarray]:
@@ -531,9 +528,7 @@ def _lift_slater_ket(state: SlaterKet, space: FermionFock) -> Array:
     k = state.n_occ
     vec_k = _slater_fixed_k_vector(state.orbitals, n, k)
     if space.is_full:
-        out = jnp.zeros((space.dim,), dtype=vec_k.dtype)
-        idx = _fixed_k_indices(n, k)
-        return out.at[jnp.asarray(idx)].add(vec_k)
+        return FermionFock(n, k).to_full(vec_k)
     if isinstance(space.n_particles, int):
         if space.n_particles != k:
             raise ValueError(
@@ -1351,43 +1346,18 @@ def state_vector(
         psi = _kron_list([state.psi[c] for c in range(fspace.n_sites)])
     elif isinstance(state, ExactKet):
         _require(fspace, FermionFock, "ExactKet")
-        sp_in = state.space
-        if fspace.is_spin_sector:
-            sp_t = fspace.as_spin_sector()
-            if (sp_t.n_sites, sp_t.n_dn, sp_t.n_up) != (sp_in.n_sites, sp_in.n_dn, sp_in.n_up):
-                raise ValueError("ExactKet SpinSectorSpace does not match target FermionFock sector.")
-            psi = state.psi.reshape(-1)
-        elif fspace.is_full:
-            n_s = sp_in.n_sites
-            if fspace.n_modes != 2 * n_s:
-                raise ValueError(f"ExactKet has {2 * n_s} modes, got FermionFock({fspace.n_modes}).")
-            od = np.asarray(sp_in.occ_dn, dtype=np.int64)
-            ou = np.asarray(sp_in.occ_up, dtype=np.int64)
-            sh_dn = np.arange(2 * n_s - 1, n_s - 1, -1, dtype=np.int64)
-            sh_up = np.arange(n_s - 1, -1, -1, dtype=np.int64)
-            idx_dn = np.sum(od << sh_dn[None, :], axis=1)
-            idx_up = np.sum(ou << sh_up[None, :], axis=1)
-            full_idx = (idx_dn[:, None] + idx_up[None, :]).reshape(-1)
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(full_idx)].add(
-                state.psi.reshape(-1)
+        own = FermionFock.from_spin_sector(state.space)
+        if fspace.n_modes != own.n_modes or fspace.n_particles not in (None, own.n_particles, sum(own.n_particles)):
+            raise ValueError(
+                f"An ExactKet with {own.n_modes} modes and {own.n_particles} particles is not a state of {fspace}."
             )
-        else:
-            # Fixed total-K sector
-            n_s = sp_in.n_sites
-            if fspace.n_modes != 2 * n_s or fspace.n_particles != (sp_in.n_dn + sp_in.n_up):
-                raise ValueError("ExactKet does not match target fixed-K FermionFock sector.")
-            occ_target = np.asarray(fspace.occupations, dtype=np.int64)
-            t_map = {tuple(int(x) for x in row): i for i, row in enumerate(occ_target)}
-            od = np.asarray(sp_in.occ_dn, dtype=np.int64)
-            ou = np.asarray(sp_in.occ_up, dtype=np.int64)
-            idx_list = [
-                t_map[tuple(int(x) for x in np.concatenate((od[a], ou[b])))]
-                for a in range(od.shape[0])
-                for b in range(ou.shape[0])
-            ]
-            psi = jnp.zeros((fspace.dim,), dtype=state.psi.dtype).at[jnp.asarray(idx_list)].add(
-                state.psi.reshape(-1)
-            )
+        psi = state.psi.reshape(-1)
+        if fspace.is_full:
+            psi = own.to_full(psi)
+        elif not fspace.is_spin_sector:
+            states = fspace.states
+            order = np.argsort(states)
+            psi = _embed(psi, order[np.searchsorted(states, own.states, sorter=order)], fspace.dim)
     elif isinstance(state, (ProductGaussian, ProductState)):
         psi = _lift_parts(state_vector, state, fspace, n_quad)
     elif isinstance(state, TransformedState):

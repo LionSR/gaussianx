@@ -547,6 +547,17 @@ def boson_fda_free_energy_shift(
     return omega_f - omega_i
 
 
+def _spectrum_arguments(omega, spectrum, temperature, *shifts) -> list[Array]:
+    """Arguments of a detailed-balance relation as real arrays of one type, after a check of their shapes."""
+    dtype = jnp.finfo(jnp.result_type(omega, spectrum, temperature, *shifts, 0.0)).dtype
+    om, a, temp, *shifts = (jnp.asarray(x, dtype=dtype) for x in (omega, spectrum, temperature, *shifts))
+    if om.ndim != 1 or a.shape[-1:] != om.shape:
+        raise ValueError(f"Expected 1D omega and injection_spectrum ending in {om.shape}, got {a.shape}.")
+    if not isinstance(temp, jax.core.Tracer) and float(temp) <= 0.0:
+        raise ValueError("temperature must be positive for detailed balance.")
+    return [om, a, temp, *shifts]
+
+
 def ejection_from_injection_detailed_balance(
     omega: Array,
     injection_spectrum: Array,
@@ -558,20 +569,7 @@ def ejection_from_injection_detailed_balance(
     Evaluates $A_{\mathrm{ej}}(\omega) = e^{\beta(\Delta F + \omega)} A_{\mathrm{inj}}(-\omega)$
     (`arXiv:2002.01224`) on a symmetric frequency grid satisfying `omega == -omega[::-1]`.
     """
-    rdtype = jnp.result_type(omega, injection_spectrum, free_energy_shift, temperature, 0.0)
-    if jnp.issubdtype(rdtype, jnp.complexfloating):
-        rdtype = jnp.finfo(rdtype).dtype
-    om = jnp.asarray(omega, dtype=rdtype)
-    a_inj = jnp.asarray(injection_spectrum, dtype=rdtype)
-    temp = jnp.asarray(temperature, dtype=rdtype)
-    df = jnp.asarray(free_energy_shift, dtype=rdtype)
-
-    if om.ndim != 1 or a_inj.shape[-1:] != om.shape:
-        raise ValueError(
-            f"Expected 1D omega and injection_spectrum ending in {om.shape}, got {a_inj.shape}."
-        )
-    if not isinstance(temp, jax.core.Tracer) and float(temp) <= 0.0:
-        raise ValueError("temperature must be positive for detailed balance.")
+    om, a_inj, temp, df = _spectrum_arguments(omega, injection_spectrum, temperature, free_energy_shift)
     if not isinstance(om, jax.core.Tracer):
         om_np = np.asarray(om, dtype=np.float64)
         scale = max(float(np.max(np.abs(om_np))), 1.0) if om_np.size else 1.0
@@ -582,18 +580,10 @@ def ejection_from_injection_detailed_balance(
             )
 
     a_rev = a_inj[..., ::-1]
-    abs_a = jnp.abs(a_rev)
-    nz = abs_a > 0.0
-    safe_abs = jnp.where(nz, abs_a, jnp.asarray(1.0, dtype=rdtype))
-    # Combine the Boltzmann exponent with log(|A_inj(-omega)|) before exp() so large
-    # opposing exponents cancel cleanly without premature clipping or 0 * inf NaNs.
-    log_prod = (df + om) / temp + jnp.log(safe_abs)
-    safe_log_prod = jnp.where(nz, log_prod, jnp.asarray(-jnp.inf, dtype=rdtype))
-    return jnp.where(
-        nz,
-        jnp.sign(a_rev) * jnp.exp(safe_log_prod),
-        jnp.asarray(0.0, dtype=rdtype),
-    )
+    present = a_rev != 0
+    # The logarithm of the spectrum joins the exponent, so that two large numbers can cancel.
+    exponent = (df + om) / temp + jnp.log(jnp.where(present, jnp.abs(a_rev), 1.0))
+    return jnp.sign(a_rev) * jnp.exp(jnp.where(present, exponent, -jnp.inf))
 
 
 def detailed_balance_free_energy(
@@ -607,41 +597,13 @@ def detailed_balance_free_energy(
     \Delta F = -T \ln \int \mathrm{d}\omega\, e^{-\beta\omega} A_{\mathrm{inj}}(\omega)
     $$
 
-    The spectrum has the area one, as that of `spectra.absorption`.
+    The spectrum has the area one, as that of `spectra.absorption`. The result is NaN if the integral is negative,
+    and infinite if it vanishes.
     """
-    rdtype = jnp.result_type(omega, injection_spectrum, temperature, 0.0)
-    if jnp.issubdtype(rdtype, jnp.complexfloating):
-        rdtype = jnp.finfo(rdtype).dtype
-    om = jnp.asarray(omega, dtype=rdtype)
-    a_inj = jnp.asarray(injection_spectrum, dtype=rdtype)
-    temp = jnp.asarray(temperature, dtype=rdtype)
-
-    if om.ndim != 1 or a_inj.shape[-1:] != om.shape:
-        raise ValueError(
-            f"Expected 1D omega and injection_spectrum ending in {om.shape}, got {a_inj.shape}."
-        )
-    if not isinstance(temp, jax.core.Tracer) and float(temp) <= 0.0:
-        raise ValueError("temperature must be positive for detailed balance.")
-
-    beta = jnp.reciprocal(temp)
-    abs_a = jnp.abs(a_inj)
-    nz = abs_a > 0.0
-    safe_abs = jnp.where(nz, abs_a, jnp.asarray(1.0, dtype=rdtype))
-    # Shift by the peak of log(|A_inj(omega)|) - beta * omega over the nonzero support
-    # so the integrand is O(1) at its peak with neither overflow nor underflow at any T.
-    log_mag = jnp.where(nz, -beta * om + jnp.log(safe_abs), -jnp.inf)
-    shift = jnp.max(log_mag, axis=-1, keepdims=True)
-    safe_shift = jax.lax.stop_gradient(
-        jnp.where(jnp.isfinite(shift), shift, jnp.asarray(0.0, dtype=rdtype))
-    )
-    scaled = jnp.where(
-        nz,
-        jnp.sign(a_inj) * jnp.exp(jnp.where(nz, log_mag - safe_shift, -jnp.inf)),
-        jnp.asarray(0.0, dtype=rdtype),
-    )
-    integral = jnp.trapezoid(scaled, om, axis=-1)
-    tiny = jnp.asarray(np.finfo(np.dtype(rdtype)).tiny, dtype=rdtype)
-    return -temp * (safe_shift[..., 0] + jnp.log(jnp.maximum(integral, tiny)))
+    om, a_inj, temp = _spectrum_arguments(omega, injection_spectrum, temperature)
+    widths = jnp.diff(om)
+    weights = (jnp.pad(widths, (1, 0)) + jnp.pad(widths, (0, 1))) / 2  # trapezoidal rule
+    return -temp * jax.scipy.special.logsumexp(-om / temp, axis=-1, b=weights * a_inj)
 
 
 __all__ = [
