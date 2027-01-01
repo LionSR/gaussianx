@@ -163,7 +163,7 @@ def slater_fock_amplitude(W: Array, indices: Array) -> Array:
 
 
 def slater_fock_log_amplitude(W: Array, indices: Array) -> tuple[Array, Array]:
-    r"""Signed log-amplitude `(sign, logabs)` of $\det(W[I, :])$ via `fermix.slogdet`.
+    r"""Signed log-amplitude `(sign, logabs)` of $\det(W[I, :])$ via `pfaffian.slogdet`.
 
     Satisfies $\text{sign} \cdot \exp(\text{logabs}) = \det(W[I, :])$, with
     `sign = 1` and `logabs = 0` when $n_{\mathrm{occ}} = 0$. The derivatives diverge where the
@@ -172,7 +172,7 @@ def slater_fock_log_amplitude(W: Array, indices: Array) -> tuple[Array, Array]:
     M, batch = _gather_slater_submatrix(W, indices)
     if M.shape[-1] == 0:
         return jnp.ones(batch, dtype=M.dtype), jnp.zeros(batch, dtype=M.real.dtype)
-    return pfaffian._fermix_call("slogdet", M)
+    return pfaffian.slogdet(M)
 
 
 @jax.jit(static_argnames="n_samples")

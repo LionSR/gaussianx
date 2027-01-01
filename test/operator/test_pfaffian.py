@@ -13,7 +13,7 @@ from numpy.testing import assert_allclose
 
 from gaussianx.gaussian import pfaffian
 from gaussianx.gaussian.low_rank import occupy
-from gaussianx.gaussian.pfaffian import det_and_adjugate, det_smooth, pf, pf_and_adjugate, pf_small, slogpf
+from gaussianx.gaussian.pfaffian import det_and_adjugate, det_smooth, pf, pf_and_adjugate, pf_small, slogdet, slogpf
 
 
 def _delete(A, *rows):
@@ -188,6 +188,21 @@ def test_inside_shard_map(n):
     slopes = slope(pf), slope(functools.partial(pf, offdiag=True))
     for f in (pf, pf_and_adjugate, slogpf, det_smooth, *slopes):
         jax.tree.map(lambda x, y: assert_allclose(x, y, rtol=1e-11), _sharded(f, mesh)(A), f(A))
+
+
+def test_logarithm_of_determinant_and_inverse():
+    """One factorization gives both, also where the determinant overflows and inside `jax.shard_map`."""
+    with jax.enable_x64():
+        M = 1e3 * jnp.asarray(np.random.default_rng(4).normal(size=(2, 120, 120)))
+        call = functools.partial(slogdet, return_inv=True)
+        mesh = Mesh(np.array(jax.devices()[:1]), ("batch",))
+        phase, logabs, inverse = call(M)
+        assert np.all(logabs > 710)  # exp(710) overflows
+        for got, expected in zip((phase, logabs), jnp.linalg.slogdet(M), strict=True):
+            assert_allclose(got, expected, rtol=1e-12)
+        assert_allclose(M @ inverse, np.broadcast_to(np.eye(120), M.shape), atol=1e-9)
+        for got, expected in zip(_sharded(call, mesh)(M), (phase, logabs, inverse), strict=True):
+            assert_allclose(got, expected, rtol=1e-9)
 
 
 def test_gradient_without_inverse():

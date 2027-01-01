@@ -90,6 +90,17 @@ def _fermix_det(a: Array, *, return_inv: bool = False):
     return _fermix_call("det", a, return_inv=return_inv)
 
 
+def slogdet(M: Array, *, return_inv: bool = False) -> tuple[Array, ...]:
+    r"""Return the phase of $\det M$ and $\ln|\det M|$ of matrices `(..., n, n)`, and $M^{-1}$ with `return_inv`.
+
+    All come from one factorization. The convention is that of `jnp.linalg.slogdet`, and a singular matrix has the
+    inverse zero. Derivatives of every order use $M^{-1}$ and diverge where the determinant vanishes, where
+    `det_smooth` stays smooth. The fast kernels do not run inside `jax.shard_map`, which NetKet uses by default.
+    With one GPU, `NETKET_SHARDING=0` turns this off.
+    """
+    return _fermix_call("slogdet", M, return_inv=return_inv)
+
+
 # ---------------------------------------------------------------------------
 # Skew Gauss-Jordan elimination: all other Pfaffians
 # ---------------------------------------------------------------------------
