@@ -19,7 +19,7 @@ verification:
 
     The [tests of the library](https://github.com/LionSR/gaussianx/tree/main/test) compare its states, transformations, and solvers with exact calculations for small systems.
 
-    To isolate a discrepancy in a transformed state, test the [conditional displacement](moving_frame/README.md) separately. For fermionic overlaps, [compare Fermix with PFAPACK](pfaffian/README.md) before testing [local determinant and Pfaffian updates](pfaffian/UPDATES.md).
+    To isolate a discrepancy in a transformed state, test the [conditional displacement](moving_frame/README.md) separately. For fermionic amplitudes, [compare Pfaffians with PFAPACK and updates with new factorizations](pfaffian/README.md).
 
 conclusion: |-
   ## Coordinate transformations

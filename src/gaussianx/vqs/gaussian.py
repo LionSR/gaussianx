@@ -568,17 +568,15 @@ class FermionGaussian(ProjectedFlow):
         return self.Gamma_f[..., :n, n:]
 
     def thouless_matrix(self) -> Array:
-        r"""Return the skew matrix $Z$ of a pure state with nonzero vacuum overlap.
+        r"""Return the pair function $Z = -Z^{\mathsf{T}}$ of a pure state that overlaps with the vacuum.
 
-        In the chart $|Z\rangle\propto\exp(c^\dagger Z c^{\dagger T}/2)|0\rangle$,
-        the upper blocks obey $\Gamma_{12}=-\Gamma_{11}Z$. The chart is
-        singular when any natural orbital is fully occupied. Check the
-        spectrum of $\Gamma_{11}$ before solving near that boundary.
-        A covariance determines this ratio of amplitudes up to no further
-        convention and contains no overall ket phase.
+        The state is proportional to $\exp(c^\dagger Z c^{\dagger\mathsf{T}}/2)|0\rangle$, so that the amplitude of
+        the occupied modes $I$ is $\mathrm{Pf}\, Z[I, I]$ up to a common factor (see `gaussian.low_rank`). It follows
+        from $\Gamma_{12} = -\Gamma_{11} Z$, where $\Gamma_{11}$ is singular if a natural orbital is fully occupied.
         """
         n = self.n_modes
-        return -jnp.linalg.solve(self.Gamma_f[..., :n, :n], self.pairing_matrix)
+        Z = -jnp.linalg.solve(self.Gamma_f[..., :n, :n], self.pairing_matrix)
+        return (Z - Z.mT) / 2
 
     def rotate(self, U: Array):
         r"""Return the state in which $c_i$ has the correlations of $\sum_j U_{ij} c_j$ in this one.

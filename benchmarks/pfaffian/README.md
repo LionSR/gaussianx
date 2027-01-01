@@ -1,74 +1,63 @@
-# Batched Pfaffians: Fermix vs CPU PFAPACK
+# Amplitudes of Monte Carlo walkers after moves of fermions
 
-Direct CPU x64 accuracy and latency comparison between installed `fermix` (generic XLA CPU path) and `PFAPACK` (Python and native `ctypes` Parlett–Reid bindings, used here solely as an external reference oracle) via [compare.py](compare.py).
+In variational Monte Carlo, $n$ fermions on the modes $I$ have the amplitude $\det W[I, :]$ in a Slater determinant with the orbitals $W$, and $\mathrm{Pf}\thinspace F[I, I]$ in a paired state with the pair function $F$. When $k$ of them move, [`gaussian.low_rank.hop`](../../src/gaussianx/gaussian/low_rank.py) computes the ratio of the two amplitudes and the new inverse matrix from the old inverse, with the package [lrux](https://github.com/ChenAo-Phys/lrux). This takes $O(kn^2)$ steps instead of the $O(n^3)$ of a new factorization. Here we measure on which devices and for how many fermions the updates are faster, and how large their errors are after 1000 steps of a Markov chain.
 
-**Main results (batch of 8, float64 and complex128, $n \in \lbrace8, 32, 64, 128\rbrace$):**
-- **Dense accuracy:** Raw Pfaffians, signs, complex phases, and first derivatives agree to $\le 1.62\times 10^{-13}$ (all below the $10^{-10}$ check threshold).
-- **Exact nodal zero bug:** On a rank-6 $8\times 8$ skew matrix with $p(x)=+x$, `jax.grad(fermix.pf)` on CPU returns `0` at $x=0$ where the exact derivative is `1`.
-- **CPU latency:** Native `PFAPACK` (`lib`) is faster than CPU-XLA `fermix` for $n \ge 32$ (e.g., `1.274` vs. `33.297 ms` at float64 $n=128$).
+![Time per walker of updates and of new factorizations on four devices](moves.webp)
 
-**Quick start:** `python -B benchmarks/pfaffian/compare.py` (or `--native`; see [Replay](#replay)).
+Time per walker for a move of $k$ among $n$ fermions with the new inverse matrix (points), and for a new factorization with the inverse (dashed lines). The numbers are complex with double precision. A CPU core treats 64 walkers at once, a GPU 256.
 
-## Using the library
+**One fermion moves.** A step of a Markov chain in which one fermion tries to hop is faster with updates on every device and for every size. The table gives the time with a new factorization in each step divided by the time with updates, for real / complex numbers.
 
-Install the PFAPACK reference with `uv pip install -e . pfapack==1.1.1` (`fermix` is a core dependency). [Full even Thouless overlaps](../../src/gaussianx/gaussian/fermion_overlap.py) combine one `slogpf` for the complex cross amplitude with two JAX QR factorizations for the positive norms: for $[F;I]=QR$, $\log\Vert F\Vert_{\mathrm{ket}}=\tfrac12\sum_i \log |R_{ii}|$, avoiding the branch ambiguity of taking a square root of the overlap determinant.
+| Device | Amplitude | $n=8$ | $n=32$ | $n=128$ | $n=288$ |
+|---|---|---|---|---|---|
+| CPU core | determinant | 2.1 / 3.7 | 16 / 13 | 20 / 17 | 21 / 14 |
+| CPU core | Pfaffian | 1.6 / 5.7 | 12 / 7.5 | 12 / 7.8 | 10 / 10 |
+| P100 | determinant | 1.9 / 1.7 | 2.6 / 3.4 | 24 / 6.8 | 32 / 11 |
+| P100 | Pfaffian | 3.6 / 3.7 | 10 / 6.2 | 16 / 9.9 | 18 / 12 |
+| V100 | determinant | 1.9 / 1.8 | 2.8 / 2.0 | 15 / 10 | 34 / 16 |
+| V100 | Pfaffian | 3.6 / 3.2 | 11 / 5.8 | 16 / 10 | 19 / 12 |
+| A100 | determinant | 1.9 / 1.8 | 3.6 / 2.9 | 4.2 / 3.8 | 6.7 / 4.7 |
+| A100 | Pfaffian | 4.5 / 3.7 | 10 / 7.8 | 13 / 8.6 | 15 / 13 |
 
-In a separate interleaved CPU x64 comparison of four complex pairs of order 64, median runtime was 14.1 ms versus 38.2 ms for three Pfaffians, with compiler temporary estimates of 3.15 versus 4.20 MB; signed phase and log-magnitude differences across orders 16, 32, and 64 stayed below $8\times10^{-15}$. For single-orbital updates in a fixed pairing table, see the microbenchmark [UPDATES.md](UPDATES.md) and the full end-to-end VMC chain, control-changing, backflow, and rank-crossover benchmark [CHAIN.md](CHAIN.md) (normalized full overlaps recompute cross and norm factors because global state changes are generally full rank).
+**Several fermions move.** For determinants with $n\ge32$ the update is faster for every $k\le n/2$ that we measured. For Pfaffians with $n\ge32$ it is faster on the CPU core, the P100 and the V100 as long as less than about a fifth of the fermions move, and for $n=288$ and $k=128$ it takes 7 to 12 times as long as a new factorization. The two times are equal where 0.19 to 0.32 of the fermions move. On the A100 the update is faster for every $k\le n/2$.
 
-## Replay
+**Small determinants on GPUs.** For $n=8$ an update takes 1.1 to 1.6 times as long as a new determinant with its inverse on the A100. On the P100 and the V100 it is faster only for $k\le2$.
 
-From the `gaussianx` root with the benchmark environment active (tested with Python 3.14.10, JAX 0.12.1, NumPy 2.5.5, Fermix 0.2.0, PFAPACK 1.1.1):
+**Errors.** After 1000 steps without a new factorization the amplitude differs from a new factorization of the same configuration by a relative error below $2\times10^{-12}$ for determinants and below $6\times10^{-11}$ for Pfaffians. In longer chains [`low_rank.inverse_error`](../../src/gaussianx/gaussian/low_rank.py) measures the error of the inverse matrix.
 
-~~~sh
-export JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1
-python -B benchmarks/pfaffian/compare.py           # Python PFAPACK oracle
-python -B benchmarks/pfaffian/compare.py --native  # also check/time native PFAPACK
+## Use
+
+~~~python
+from gaussianx.gaussian import low_rank
+
+walker = low_rank.occupy(F, occ, paired=True)           # amplitude and inverse matrix
+ratio, moved = low_rank.hop(F, walker, 3, 17, update=True)  # the fermion at occ[3] moves to mode 17
 ~~~
 
-The `--native` flag requires **both** PFAPACK bindings. On macOS, where `pfapack.ctypes` fails to resolve the bundled `@rpath/libpfapack.dylib` by default, pass a process-local library search path:
+`hop` takes arrays of places and modes if several fermions move. `FermionGaussian.thouless_matrix` gives the pair function $F$ of a Gaussian state. All functions work under `jax.vmap` and `jax.jit`, where `paired` and `update` have to be static arguments. [`moves.py`](moves.py) contains a Markov chain with many walkers.
+
+The orbitals or the pair function must not depend on the occupied modes. With backflow, or after a move of a fermion that controls a rotation of the others, every row of the matrix changes, and `occupy` has to compute the amplitude again.
+
+## States and measurement
+
+- **States.** Half filling of $L\times L$ sites with $L = 4, 8, 16, 24$, that is $n = L^2/2 = 8, 32, 128, 288$. The determinants belong to free fermions with hopping between nearest neighbors, the Pfaffians to a superconductor with the same hopping and the pairing $c_i^\dagger c_{i+x}^\dagger$ of equal strength. The boundary condition along $x$ is antiperiodic, so that no level lies at zero energy. For complex numbers the same states are written in another gauge.
+- **Walkers.** They start from the checkerboard and make 1000 steps before the measurement. In every step one fermion of each walker tries to hop to a neighboring site. Between 25% and 35% of these steps are accepted.
+- **Times.** Median of five calls after a first one that compiles, for all walkers at once. On a GPU a call takes at least 0.1 ms, which is longer than the computation for small matrices. One call therefore computes 36, 9, 2 and 1 sets of amplitudes or moves for $n = 8, 32, 128, 288$, one set after the other. In the chain with new factorizations every step computes the amplitude without the inverse. This chain is timed over 20 steps and the chain with updates over 1000. Both use the same random numbers, and the script checks that they reach the same configurations after 20 steps.
+- **Devices.** One core of an Intel Xeon (Ice Lake), and the GPUs NVIDIA P100, V100 and A100. New determinants come from `fermix` 0.3.0, new Pfaffians from the elimination in [`gaussian/pfaffian.py`](../../src/gaussianx/gaussian/pfaffian.py). An update contains a determinant of $k$ rows or a Pfaffian of $2k$ rows, which also comes from `fermix`. This package has fast kernels for the A100 and runs general code on the other devices.
+- **Singular matrices.** [`test_pfaffian.py`](../../test/operator/test_pfaffian.py) checks values, inverses and derivatives up to the third order for matrices of every rank. These tests pass on all four devices.
+
+## Files
+
+The script needs the extras `vmc` and `benchmarks` of gaussianx, and the package `pfapack` for the comparison.
 
 ~~~sh
-PF=$(python -B -c 'from pathlib import Path; import pfapack; print(Path(pfapack.__file__).parent)')
-DYLD_LIBRARY_PATH="$PF" python -B benchmarks/pfaffian/compare.py --native
+python moves.py --figures cpu      # runs for one device: cpu, P100, V100 or A100 (6 minutes on the P100 and on the V100, 17 to 18 minutes on the CPU core and on the A100)
+python moves.py --stage collect    # tables and figure from the runs of all devices
 ~~~
 
-**Oracle precision check.** In PFAPACK 1.1.1, `pfaffian_LTL` tests `type(A[0, 0]) != np.complex128` and casts to `dtype=float` when true, discarding imaginary parts on `complex64` (e.g., upper entry $1+2i$ in a skew $2\times2$ matrix returns `1.0` with a NumPy `ComplexWarning`, versus `1+2j` in `complex128`). Accordingly, `compare.py` accepts only `float64` and `complex128` inputs and verifies that $2\times 2$ pivot on every selected oracle before running.
+| File | Content |
+|---|---|
+| [`data/walkers.csv`](data/walkers.csv) | For every device and size the times in microseconds per walker: amplitude alone (`value`), with the inverse (`inverse`), one step of the chain with new factorizations (`chain_new`) and with updates (`chain_update`). Then the accepted fraction of the steps, the largest relative error of four amplitudes against PFAPACK or LAPACK (`value_error`), the largest relative error of all amplitudes after 1000 steps with updates (`amplitude_error`), and the largest absolute entry of $AA^{-1}-1$ after these steps (`inverse_error`), where $A$ is the matrix $W[I, :]$ or $F[I, I]$. |
+| [`data/moves.csv`](data/moves.csv) | Times for $k$ moved fermions: ratio alone (`ratio`) and with the new inverse (`update`). |
 
-## CPU measurements
-
-Measured on an Apple M5 CPU (`JAX cpu:0`) as median wall **ms per batch of eight** across nine synchronous calls after one warm-up, timing only the raw Pfaffian:
-
-- **Fermix:** `jax.jit(fermix.pf)(A).block_until_ready()`, one batched call with default skew projection on staged, synchronized inputs with JAX's transfer guard active (excluding compilation, host readback, `slogpf`, and gradients).
-- **PFAPACK:** Host loop over the same NumPy inputs (including per-matrix API overhead and result assembly) using method P (Parlett–Reid): **Py** calls `pfapack.pfaffian.pfaffian` and **lib** calls `pfapack.ctypes.pfaffian` (native values match **Py** within relative tolerance $10^{-10}$).
-
-| dtype | n | Fermix | Py | lib | rel. Pf | phase | log abs | rel. grad |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| float64 | 8 | 0.039 | 0.563 | 0.081 | 8.56e-16 | 0 | 8.88e-16 | 8.28e-16 |
-| float64 | 32 | 0.608 | 2.586 | 0.133 | 6.61e-15 | 0 | 7.11e-15 | 7.94e-15 |
-| float64 | 64 | 7.438 | 8.157 | 0.260 | 5.43e-15 | 0 | 7.11e-15 | 1.35e-14 |
-| float64 | 128 | 33.297 | 26.032 | 1.274 | 3.27e-14 | 0 | 3.55e-14 | 4.93e-14 |
-| complex128 | 8 | 0.039 | 0.649 | 0.137 | 6.36e-16 | 4.48e-16 | 4.44e-16 | 8.69e-16 |
-| complex128 | 32 | 1.138 | 3.952 | 0.307 | 3.05e-14 | 8.25e-15 | 3.02e-14 | 3.51e-14 |
-| complex128 | 64 | 5.544 | 7.926 | 0.531 | 1.62e-13 | 1.13e-13 | 1.17e-13 | 1.42e-13 |
-| complex128 | 128 | 38.266 | 27.291 | 2.217 | 3.44e-14 | 3.42e-14 | 7.11e-15 | 3.25e-14 |
-
-On CPU, Fermix uses its generic XLA fallback (`FermixFallbackWarning`) while native PFAPACK (`lib`) runs faster for $n\ge32$ (which comparing only against `Py` would hide). Because the host CPU was shared—a repeat run measured 14.729 ms compared to 33.297 ms for real $n=128$ Fermix—these timings represent single-run sample latencies. To test CUDA kernels on a GPU host, set `JAX_PLATFORMS=cuda` and inspect device placement and warnings (PFAPACK stays on CPU); GPU and host-device transfer timings are outside this benchmark.
-
-## Sign and derivative checks
-
-For each even $n$, four seeded Gaussian skew matrices $A^T=-A$ with off-diagonal variance $\mathbb{E}|A_{ij}|^2=1/n$ are paired with simultaneous swaps of rows and columns 0 and 1, which flip the Pfaffian sign for both real and complex entries under the ordinary transpose (without complex conjugation). Using $p$ from **Py**, we check signed `fermix.pf` directly against $p$ and `fermix.slogpf` against $(p/|p|,\log|p|)$. Phase error is Euclidean distance in the complex plane and log-modulus error is absolute; batch maxima must stay below $10^{-10}$.
-
-For nonsingular $A=U-U^T$, setting $U=A/2$ and varying $U_{ij}$ independently yields
-
-$$
-dp=\tfrac12 p\thinspace\mathrm{tr}(A^{-1}dA),\qquad
-\frac{\partial p}{\partial U_{ij}}=p(A^{-1})_{ji},
-$$
-
-where the factor of two reflects varying both skew entries. We compare `jax.grad` of the batch sum (holomorphic for complex inputs) against the full matrix from **Py** and `numpy.linalg.inv` in relative Frobenius norm. This verifies first derivatives on well-scaled dense batches; ill-conditioned matrices and higher derivatives are untested here.
-
-## Exact zero: known failure
-
-`check_sparse` tests an exactly singular Pfaffian on a real $8\times8$ skew matrix whose only nonzero upper entries are $A_{02}=x$ and $A_{14}=A_{35}=A_{67}=1$ (zero-based). Because the perfect matching has two crossings, $p(x)=+x$ holds identically, including at rank six ($x=0$), requiring no matrix inverse.
-
-Both libraries return $(-1,0,1)$ at $x=(-1,0,1)$, and the centered Fermix finite difference with $h=10^{-5}$ gives `0.9999999999999998`. However, JIT `jax.grad` of the raw Pfaffian polynomial returns `1` at $x=10^{-8}$ and erroneously returns **`0`** (true derivative: `1`) at $x=0$. The script logs that zero derivative as `KNOWN FAILURE` while raising on any other mismatch; avoid this CPU fallback path when differentiating exact nodal zeros.
+Older measurements with `fermix` 0.2.0, for moves of fermions that control a rotation and for backflow, are in [the version of December 2026](https://github.com/LionSR/gaussianx/tree/a9a9f7ab/benchmarks/pfaffian).
