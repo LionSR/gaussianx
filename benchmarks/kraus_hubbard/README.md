@@ -42,7 +42,7 @@ python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage collect  # write 
 python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage plot     # draw from the tables
 ~~~
 
-The runs for attraction take 1.1 core hours. The 40 runs for repulsion take about one hour each on an A100 GPU, and two on a V100. With `--shard 0 40` the script computes one of 40 parts.
+The runs for attraction take 1.1 core hours. The 40 runs for repulsion take about one hour each on an A100 GPU, and two on a V100. With `--shard 0 40` the script computes one of 40 parts. A run for repulsion saves its results after every 25 particle numbers, and a stopped run continues from there.
 
 [Our figures](figs_1005) have the layouts of the published ones.
 

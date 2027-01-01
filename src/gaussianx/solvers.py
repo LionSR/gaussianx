@@ -614,17 +614,32 @@ def lowest_start(
     return replace(best, aux={**(best.aux or {}), "failed_starts": failed})
 
 
-def lowest_from_neighbors(found: Mapping, neighbors: Callable, solve: Callable, *, gain: float = 1e-9) -> dict:
+def lowest_from_neighbors(
+    found: Mapping,
+    neighbors: Callable,
+    solve: Callable,
+    *,
+    gain: float = 1e-9,
+    waiting: deque | None = None,
+    max_points: int | None = None,
+) -> dict:
     """Start each minimization also from the solutions at the neighboring points, until no objective falls.
 
     Close to a first-order transition several local minima compete, and the starts at one point can miss the lowest
     one even if those at another point find it. `found` maps every point of a parameter scan to its `SolveResult`,
     `neighbors(point)` names the points next to it, and `solve(point, start)` minimizes at `point`. A result that is
     lower by more than `gain` replaces the old one and becomes a start for its own neighbors.
+
+    The queue `waiting` names the points whose solutions are still to be passed on, by default all points. The function
+    changes it: after `max_points` of them it returns and leaves the others in the queue. A further call with the
+    returned results and the same queue continues, so that a long scan can be saved in between
+    (`experiment.Run.checkpointed`).
     """
     found = dict(found)
-    waiting = deque(found)
-    while waiting:
+    waiting = deque(found) if waiting is None else waiting
+    done = 0
+    while waiting and done != max_points:
+        done += 1
         point = waiting.popleft()
         for other in neighbors(point):
             old, new = found[other], solve(other, found[point].value)

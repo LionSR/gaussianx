@@ -1,6 +1,6 @@
 r"""Figs. 2 to 24 and Table I of `arXiv:1005.5284`: Gaussian states of the Hubbard model on a square lattice.
 
-    python benchmarks/kraus_hubbard/reproduce_1005_5284.py --workers 71     # compute the runs of the trap
+    python benchmarks/kraus_hubbard/reproduce_1005_5284.py                  # compute the runs of the trap
     python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage collect  # write the tables and draw
     python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage plot     # draw from the tables
 
@@ -11,6 +11,8 @@ the results for the stated ones. Where the paper leaves the share of the pairing
 without a staggered density.
 """
 
+from collections import deque
+from copy import replace
 from functools import cache, partial
 from itertools import product
 from pathlib import Path
@@ -395,13 +397,16 @@ class RepulsiveTrap(Config):
     seed: int = 0
 
     def compute(self, run):
-        H = trapped_hubbard(SHAPE, self.u, self.V_t)
-        keys = jax.random.split(jax.random.key(self.seed), 2 * SITES + 1)
+        H, numbers = trapped_hubbard(SHAPE, self.u, self.V_t), range(2 * SITES + 1)
+        keys = jax.random.split(jax.random.key(self.seed), len(numbers))
+
+        def from_random_fields(N):
+            return lowest_determinant(H, N, random_fields(H, keys[N], self.starts))
 
         def solve(N, state):
             return lowest_determinant(H, N, mean_field(H, state)[None])
 
-        def finished(N, best):
+        def converged(N, best):
             """The result `best`, continued from its own mean field while the minimization stops early."""
             for _ in range(3):
                 if best.converged:
@@ -409,19 +414,32 @@ class RepulsiveTrap(Config):
                 best = solve(N, best.value)
             return best.checked()
 
-        first = {}
-        for N, key in enumerate(keys):
-            first[N] = finished(N, lowest_determinant(H, N, random_fields(H, key, self.starts)))
-
         def neighbors(N):
-            return [M for M in (N - 1, N + 1) if M in first]
+            return [M for M in (N - 1, N + 1) if M in numbers]
 
+        def advance(carry):
+            """25 more results from random fields. When all exist, 25 of them become starts for N - 1 and N + 1."""
+            k, results, random_starts, queue = carry
+            if k < len(numbers):
+                part = numbers[k : k + 25]
+                results = [converged(N, from_random_fields(N)) if N in part else old for N, old in enumerate(results)]
+                return k + len(part), results, np.array([best.objective for best in results]), queue
+            waiting = deque(queue[queue >= 0].tolist())
+            found = dict(enumerate(results))
+            found = lowest_from_neighbors(found, neighbors, solve, waiting=waiting, max_points=25)
+            queue = np.array([*waiting, *[-1] * (len(numbers) - len(waiting))])
+            return k, list(found.values()), random_starts, queue
+
+        empty = jax.tree.map(lambda x: jnp.zeros(x.shape, x.dtype), jax.eval_shape(from_random_fields, 0))
+        start = 0, [empty] * len(numbers), np.zeros(len(numbers)), np.array(numbers)
+        finished = lambda carry: carry[0] == len(numbers) and carry[3].max() < 0
+        _, results, random_starts, _ = run.checkpointed(start, advance, finished)
         states = []
-        for N, best in lowest_from_neighbors(first, neighbors, solve).items():
-            best = finished(N, best)
+        for N, best in enumerate(results):
+            best = converged(N, best)
             density = jnp.diagonal(best.value.density_matrix).real.reshape(2, SITES).sum(axis=0)
-            states.append({"energy": best.objective, "random_starts": first[N].objective, "density": density})
-        return arrays_of(states, N=np.arange(2 * SITES + 1))
+            states.append({"energy": best.objective, "random_starts": random_starts[N], "density": density})
+        return arrays_of(states, N=numbers)
 
 
 @partial(jax.jit, static_argnames="starts")
@@ -448,9 +466,12 @@ def mean_field(H, state):
 
 @jax.jit
 def lowest_determinant(H, N, fields):
-    """Minimize the energy from the determinants that fill the N lowest levels of every field."""
+    """Minimize the energy from the determinants that fill the N lowest levels of every field.
+
+    Without the energies from the single starts (`aux`) the result has the same shapes for any number of fields.
+    """
     starts = jax.vmap(FermionGaussian.fermi_sea, (0, None))(fields, N)
-    return minimize_multistart(H, starts, normal_only=True, tol=1e-7, max_steps=4000)
+    return replace(minimize_multistart(H, starts, normal_only=True, tol=1e-7, max_steps=4000), aux=None)
 
 
 class TrapRamp(Config):
