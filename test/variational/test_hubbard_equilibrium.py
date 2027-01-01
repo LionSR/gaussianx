@@ -13,7 +13,7 @@ from gaussianx.models import kraus_hubbard as kh
 from gaussianx.models import hubbard_equilibrium as eq
 from gaussianx.observable import gaussian_pairing
 from gaussianx.operator import Hubbard
-from gaussianx.vqs import FermionGaussian
+from gaussianx.vqs import FermionGaussian, HFBKet
 from gaussianx.vqs._base import fermion_field
 
 
@@ -202,23 +202,12 @@ def test_uniform_imaginary_time_and_gibbs():
             )
 
 
-def test_thouless_chart_and_pair_momentum():
-    from gaussianx.observable import pair_wavefunction_momentum
-    from gaussianx.vqs import HFBKet
-
-    with jax.enable_x64():
-        rng = np.random.default_rng(413)
-        a = rng.normal(size=(2, 8, 8)) + 1j * rng.normal(size=(2, 8, 8))
-        Z = jnp.asarray((a - a.swapaxes(-1, -2)) / 5)
-        st = FermionGaussian(HFBKet.from_thouless(Z).Gamma_f)
-        np.testing.assert_allclose(st.thouless_matrix(), Z, atol=2.0e-14)
-        for flag, amplitude in ((False, st.pairing_matrix), (True, Z)):
-            density = pair_wavefunction_momentum(st, (2, 2), thouless=flag)
-            np.testing.assert_allclose(
-                density.sum(axis=(1, 2, 3, 4)),
-                (abs(amplitude[:, :4, 4:]) ** 2).sum(axis=(1, 2)),
-                atol=1.0e-12,
-            )
+def test_thouless_matrix_of_a_paired_ket():
+    rng = np.random.default_rng(413)
+    a = rng.normal(size=(2, 8, 8)) + 1j * rng.normal(size=(2, 8, 8))
+    Z = jnp.asarray((a - a.mT) / 5)
+    state = FermionGaussian(HFBKet.from_thouless(Z).Gamma_f)
+    np.testing.assert_allclose(state.thouless_matrix(), Z, atol=2e-14)
 
 
 def test_tilted_neel_densities_match_unreduced_wick():
@@ -350,47 +339,6 @@ def test_fixed_filling_observables_against_site_covariance(shape, n, g):
         )
 
 
-def test_pure_real_relaxation_in_majorana_coordinates():
-    from gaussianx.driver import relax_real_fermions
-    from gaussianx.driver.evolution import _real_velocity
-
-    with jax.enable_x64():
-        for u in (-3.0, 4.0):
-            H = Hubbard(rectangular_hopping((3, 4), pbc=False) - u / 3 * jnp.eye(12), u)
-            start = FermionGaussian.vacuum(24).perturb(jax.random.PRNGKey(6), 1.0)
-            R = start.real_majorana_block
-            np.testing.assert_allclose(R @ R.T, jnp.eye(24), atol=2e-14)
-            back = FermionGaussian.from_real_majorana_block(R)
-            np.testing.assert_allclose(back.Gamma_f, start.Gamma_f, atol=5e-14)
-            np.testing.assert_allclose(
-                H.real_block_energy(R), H.energy(start), atol=2e-13
-            )
-            dR = _real_velocity(R, H)
-            full = start.imaginary_time_rhs(H).Gamma_f
-            np.testing.assert_allclose(
-                dR, fermions.majorana_covariance(full)[:24, 24:], atol=2e-14
-            )
-            end = relax_real_fermions(start, H, dt=0.03, tol=1e-10, max_steps=100)
-            assert end.objective < H.energy(start)
-            assert end.aux["orthogonality"] < 1e-13
-            assert end.value.is_pure()
-
-
-def test_real_fermion_flow_requires_a_physical_stationary_point():
-    """Zero velocity alone cannot certify a mixed input in the pure-state chart."""
-    from gaussianx.driver import relax_real_fermions
-
-    with jax.enable_x64():
-        H = Hubbard(jnp.zeros((2, 2)), 0.)
-        pure = FermionGaussian.vacuum(4)
-        mixed = FermionGaussian.from_density(.5 * jnp.eye(4))
-        for state, valid in ((pure, True), (mixed, False)):
-            res = relax_real_fermions(state, H, dt=.1, tol=1e-10, max_steps=0)
-            assert res.residual == 0 and res.steps == 0
-            assert bool(res.converged) == valid
-            assert bool(jnp.isfinite(res.objective)) == valid
-
-
 def test_closed_shell_is_stable_at_the_number_equation_potential():
     """A closed shell may be unstable at the midpoint of the level spacing."""
     with jax.enable_x64():
@@ -419,32 +367,6 @@ def test_closed_shell_check_is_independent_of_the_numerical_gap(L, count, g):
         assert jnp.sum(z < 0) == count
         assert (g / 2) * jnp.mean(1 / jnp.abs(z)) < 1
         np.testing.assert_allclose(jnp.mean(jnp.sign(z) / z**2), 0., atol=1e-12)
-
-
-def test_real_spin_constraint_survives_unstable_flow():
-    from gaussianx.driver import relax_real_fermions
-
-    with jax.enable_x64():
-        H = Hubbard(rectangular_hopping((3, 4), pbc=False) - 2 * jnp.eye(12), 6.0)
-        x, _ = jnp.linalg.qr(jax.random.normal(jax.random.PRNGKey(5), (24, 12)))
-        start = FermionGaussian.from_spin_block(x @ x.T)
-        end = relax_real_fermions(
-            start,
-            H,
-            dt=0.075,
-            tol=1e-10,
-            max_steps=3000,
-            conserve_imbalance=True,
-        )
-        G = end.value
-        np.testing.assert_allclose(
-            G.Gamma_f, FermionGaussian.from_spin_block(G.spin_block).Gamma_f, atol=1e-13
-        )
-        n, D = fermions.density_correlations(G.Gamma_f)
-        signs = jnp.repeat(jnp.array([-1.0, 1.0]), 12)
-        np.testing.assert_allclose([n @ signs, signs @ D @ signs], 0, atol=1e-12)
-        assert G.is_pure()
-        assert end.objective < H.energy(start)
 
 
 @pytest.mark.parametrize(

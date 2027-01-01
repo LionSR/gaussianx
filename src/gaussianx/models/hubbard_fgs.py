@@ -13,8 +13,8 @@ on $V$ sites with periodic boundaries, where a periodic axis with two sites has 
   numbers of both spins, with its covariance matrix in position space. `hubbard_equilibrium` computes
   the same state in momentum space only.
 - `relax_hubbard_determinant` evolves a determinant whose orbitals mix the two spins in imaginary time.
-- `partial_particle_hole_state` maps attraction to repulsion and `align_spin_sz_zero` rotates the spins,
-  so that a determinant with repulsion describes $N_\uparrow + N_\downarrow = V$ electrons with attraction.
+- `partial_particle_hole_state` maps attraction to repulsion, so that a determinant with repulsion describes
+  $N_\uparrow + N_\downarrow = V$ electrons with attraction.
 - `exact_two_body_binding_energy_1d`, `exact_two_body_binding_energy_2d` and
   `exact_1d_attractive_bethe_ansatz` give exact energies for comparison.
 
@@ -411,24 +411,6 @@ def partial_particle_hole_state(
     return FermionGaussian(G[..., order[:, None], order] * phase[:, None] * phase)
 
 
-def align_spin_sz_zero(state: FermionGaussian) -> FermionGaussian:
-    r"""Apply a global $\mathrm{SU}(2)$ spin rotation so $\langle \hat{N}_\uparrow \rangle = \langle \hat{N}_\downarrow \rangle$ identically.
-
-    Because the spin-balanced Hubbard Hamiltonian is $\mathrm{SU}(2)$ spin-rotation
-    invariant, rotating any converged spin-mixed state to the $\tilde{S}_z = 0$
-    equator preserves energy and double occupancy to machine precision while
-    ensuring exact spin-imbalanced densities $(\rho_\uparrow, 1 - \rho_\uparrow)$
-    after `partial_particle_hole_state`.
-    """
-    n_sites = state.n_modes // 2
-    # Occupation matrix of the two spins, summed over the sites.
-    spin = jnp.trace(state.density_matrix.reshape(2, n_sites, 2, n_sites), axis1=1, axis2=3)
-    _, V = jnp.linalg.eigh(0.5 * (spin + spin.conj().T))
-    # Equal superpositions of its two eigenvectors have equal populations.
-    u = jnp.array([[1.0, 1.0], [1.0, -1.0]], dtype=V.dtype) / jnp.sqrt(2.0) @ V.conj().T
-    return state.rotate(jnp.kron(u.conj(), jnp.eye(n_sites, dtype=u.dtype)))
-
-
 # ---------------------------------------------------------------------------
 # 5. Attraction and equal numbers of both spins (Figs. 1–5)
 # ---------------------------------------------------------------------------
@@ -616,7 +598,6 @@ __all__ = [
     "BalancedHubbardFGSResult",
     "Exact1DBetheAnsatzResult",
     "HubbardFGSObservables",
-    "align_spin_sz_zero",
     "exact_1d_attractive_bethe_ansatz",
     "exact_1d_repulsive_bethe_ansatz",
     "exact_two_body_binding_energy_1d",

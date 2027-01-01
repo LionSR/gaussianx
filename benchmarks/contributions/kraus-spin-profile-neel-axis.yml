@@ -7,12 +7,13 @@ comparison: >-
   into the plane changes the total energy by at most 2.3e-13 in hopping units.
   The local correlation C(0,0) stays fixed. At u = 10 the correlation C(5,5)
   falls from 0.861 to below 0.009. In benchmarks/kraus_hubbard/uniform.py
-  the two initial states converge at each of ten couplings, with residuals
-  at most 1.1e-10. A least squares fit to the 16 ordinates of Fig. 10 at
-  each coupling gives the coefficient cos²θ of the longitudinal component.
-  The largest absolute deviation in the fitted correlation is 0.000686.
-  The same directions predict all 159 readable ordinates in Fig. 11 to
-  within 0.035. The values and predictions at each separation appear in
+  of revision 58a81a3b the two initial states converge at each of ten
+  couplings, with residuals at most 1.1e-10. A least squares fit to the
+  16 ordinates of Fig. 10 at each coupling gives the coefficient cos²θ of
+  the longitudinal component. The largest absolute deviation in the fitted
+  correlation is 0.000686. The same directions predict all 159 readable
+  ordinates in Fig. 11 to within 0.035. The values and predictions at each
+  separation appear in
   1005_5284_fig10_11_comparison.csv. Conversely, determining the
   direction from the height of the Fig. 11 peak alone accounts for all
   160 positions in Fig. 10 within the reading intervals. The joint

@@ -1,7 +1,7 @@
 r"""Free Hubbard systems in Figs. 9, 15, 17 and 18 of arXiv:1005.5284.
 
 In the periodic system the readings enter only the last two examples. The family of
-pure states and the upper bound in the README use only the free hopping
+pure states and the upper bound in `proofs_1005_5284.md` use only the free hopping
 operator. The periodic table gives total energies at mean number 100.
 The two open traps use the potential in Eq. (31) and a variable number.
 """

@@ -44,13 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gaussianx.experiment import read_rows, write_rows
-
-if __package__:
-    from . import kraus_data as kd
-else:
-    import kraus_data as kd
-
+from gaussianx.experiment import read_arrays, read_rows, write_rows
 
 OUT = Path(__file__).resolve().parent
 
@@ -120,7 +114,7 @@ def line_tests(c, a, s, rho):
 
 def controls(path):
     """Check both inequalities on the averages over all 100 computed origins."""
-    data = kd.load(path)
+    data = read_arrays(path, as_dict=True)
     c, a, s = (data["origins_" + key].mean(axis=0) for key in ("C", "A", "S"))
     if not (line_tests(c, a, s, 0.98)[:, 1:] >= -1.0e-10).all():
         raise ArithmeticError("An origin average failed a charge inequality.")

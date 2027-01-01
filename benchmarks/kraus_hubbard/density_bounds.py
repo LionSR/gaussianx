@@ -2,7 +2,7 @@ r"""Rigorous tests for the density in Fig. 12 of arXiv:1005.5284v2.
 
 Use the shifted repulsion at U/t = 6 on the periodic 10 by 10 square.
 All energies below are total energies. The potential couples to N - 100.
-The proof, including both types of spin order, is in the adjoining README.
+The proof, including both types of spin order, is in `proofs_1005_5284.md`.
 No variational solver and no reference ordinates enter the lower bounds.
 """
 
@@ -16,16 +16,14 @@ import jax
 import numpy as np
 from flint import arb, ctx
 
-from gaussianx.experiment import read_rows, write_rows
+from gaussianx.experiment import read_arrays, read_rows, write_rows
 from gaussianx.lattice import rectangular_hopping
 from gaussianx.models import hubbard_equilibrium as eq
 from gaussianx.vqs import CollinearGeminals
 
 if __package__:
-    from . import kraus_data as kd
     from .population_bounds import lower, occupied, upper
 else:
-    import kraus_data as kd
     from population_bounds import lower, occupied, upper
 
 OUT = Path(__file__).resolve().parent
@@ -257,7 +255,7 @@ def check_spectra(hopping):
 
 def wall_trial(folder, hopping):
     """Upper bound from the diagonal wall determinant, independently normalized."""
-    trials = kd.load(folder / "1305_4577_determinants.nc")
+    trials = read_arrays(folder / "1305_4577_determinants.nc", as_dict=True)
     (index,) = np.flatnonzero((trials["N"] == 80) & (trials["U"] == 6))
     run = trials["run"][index]
     (row,) = [

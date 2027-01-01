@@ -1,0 +1,29 @@
+figure,quantity,readings,agree,stated
+2,energy,21,21,
+3,energy,29,29,5
+4,free energy,130,130,0
+5,pairing,600,600,432
+6,pairing,110,105,98
+7,relative error,9,8,
+8,occupation,310,310,
+9,local moment,11,10,
+10,C,160,160,
+11,S,159,159,
+12,density,9,5,
+13,correlation,1000,1000,258
+14,A,396,396,393
+14,O_M,400,400,400
+15,"density, u < 0",800,798,
+15,"density, u >= 0",800,662,
+16,density,400,400,
+17,pairing,484,484,239
+17,particles,187,187,9
+18,"pairing, u < 0, trap",30,27,
+18,"pairing, u >= 0",44,39,
+19,pairing,800,800,387
+20,contour lines,31,28,25
+21,"energy, ground states",24,24,
+21,"energy, ramps",377,377,243
+22,pairing,162,162,82
+23,energy,244,244,
+24,pairing,244,244,
