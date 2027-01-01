@@ -1,6 +1,7 @@
 """Solver interoperability, not tests of the upstream integrators themselves."""
 
 import math
+from collections import deque
 from functools import partial
 
 import diffrax as dfx
@@ -400,6 +401,13 @@ def test_lowest_from_neighbors_passes_the_lower_minimum_along_a_line():
     best = solvers.lowest_from_neighbors(found, neighbors, solve)
     assert all(-1.3 < r.value < -0.9 for r in best.values())
     assert found[0].value > 0  # the argument is not changed
+
+    part, waiting = found, deque(found)
+    for _ in range(3):
+        part = solvers.lowest_from_neighbors(part, neighbors, solve, waiting=waiting, max_points=1)
+    assert waiting and part[0].value > 0  # stopped before the lower minimum reaches the first point
+    part = solvers.lowest_from_neighbors(part, neighbors, solve, waiting=waiting)
+    assert not waiting and [r.value for r in part.values()] == [r.value for r in best.values()]
 
 
 def test_start_sensitivity_exposes_degenerate_minima():

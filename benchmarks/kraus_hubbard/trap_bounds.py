@@ -15,29 +15,25 @@ from time import perf_counter
 import jax
 import jax.numpy as jnp
 import numpy as np
+import xarray as xr
 
 from gaussianx.experiment import (
     Config,
     Run,
+    read_arrays,
     read_rows,
     records,
     run_cli,
     sweep,
+    write_arrays,
     write_rows,
 )
 from gaussianx.lattice import rectangular_hopping
 from gaussianx.models import hubbard_equilibrium as eq
 
-if __package__:
-    from . import kraus_data as kd
-    from . import trap_thermal as thermal
-else:
-    import kraus_data as kd
-    import trap_thermal as thermal
-
-
 OUT = Path(__file__).resolve().parent
-SHAPE = thermal.SHAPE
+SHAPE = (10, 10)
+TRAPS = (0.05, 0.1, 0.25)
 CENTRE = np.arange(100).reshape(SHAPE)[4:6, 4:6].ravel()
 
 
@@ -103,9 +99,10 @@ class Options(Config):
 
 def grid():
     base = [
-        Trial(u=c.u, trap=c.trap, fixed_density=c.fixed_density)
-        for c in thermal.grid()
-        if c.trap in thermal.VT[1:]
+        Trial(u=float(u), trap=trap, fixed_density=fixed_density)
+        for trap in TRAPS
+        for u in range(-10, 0)
+        for fixed_density in (False, True)
     ]
     return base + [
         Shifted(u=c.u, trap=c.trap, fixed_density=False, tenths=d)
@@ -126,7 +123,7 @@ def map_grid():
             # The last point in the deepest trap is close to marginal stability.
             max_steps=60000 if (g, v) == (10, 0.25) else 12000,
         )
-        for v in thermal.VT[1:]
+        for v in TRAPS
         for g in range(1, 11)
     ]
 
@@ -153,7 +150,7 @@ def compute(c: Trial, run: Run):
     if isinstance(c, Sensitivity):
         potential = Decimal(c.potential)
         if c.normal_reference:
-            a = kd.load(OUT / "data_1005/fig18_fields.nc")
+            a = read_arrays(OUT / "data_1005/fig18_fields.nc", as_dict=True)
             (i,) = np.flatnonzero(a["run"] == c.normal_reference)
             x = a["density"][i].reshape(100)
             proposal = np.stack([x, np.zeros_like(x)])
@@ -265,6 +262,34 @@ def centre_bound(row, z):
     return n0, error
 
 
+def archive(path, rows, fields, description):
+    """Save fields of the 100 sites, one array for every row of a table."""
+    axes = ("run", "x", "y")
+    dataset = xr.Dataset(
+        {name: (axes, values.reshape(-1, *SHAPE)) for name, values in fields.items()},
+        coords={"run": [r["run"] for r in rows], "x": np.arange(10), "y": np.arange(10)},
+        attrs={
+            "source": "arXiv:1005.5284v2",
+            "description": description,
+            "conventions": "Hopping t = 1. Lattice spacing = 1. Spin order down, up.",
+        },
+    )
+    for name in dataset.variables:
+        dataset[name].attrs["units"] = "1"
+    write_arrays(path, dataset)
+
+
+def archive_centres(path, rows, fields, figures, table):
+    """Save the centres of the balls used in the interval calculation."""
+    archive(
+        path,
+        rows,
+        {"density": fields[:, 0], "amplitude": fields[:, 1]},
+        f"{figures}. Trial density per spin and nonnegative local pair amplitude. "
+        f"Potentials and bounds are indexed by run in {table}.",
+    )
+
+
 def collect_maps(runs, folder=OUT):
     """Compare the same ground state with the two maps at fixed potential."""
     density = {
@@ -310,8 +335,10 @@ def collect_maps(runs, folder=OUT):
         compare("printed", pairing.get((trap, u, mu)), lo, hi)
         compare("exchanged", pairing.get((trap, -2 * mu, -u / 2)), lo, hi)
     keys = list(dict.fromkeys(k for row in rows for k in row))
-    write_rows(folder / "1005_5284_map_bounds.csv", rows, keys)
-    kd.trap_fields(folder / "data_1005/map_fields.nc", rows, fields, maps=True)
+    table = "1005_5284_map_bounds.csv"
+    write_rows(folder / table, rows, keys)
+    path = folder / "data_1005/map_fields.nc"
+    archive_centres(path, rows, fields, "Figs. 15 and 17", table)
 
 
 def collect(runs, root, folder=OUT):
@@ -354,8 +381,10 @@ def collect(runs, root, folder=OUT):
     by_id = {r["run"]: z for r, z in zip(rows, fields, strict=True)}
     results = sweep(checks, partial(cost, fields=by_id), root=root / "normal_bounds")
     write_rows(folder / "1005_5284_pairing_cost.csv", records(results))
-    write_rows(folder / "1005_5284_trap_bounds.csv", rows)
-    kd.trap_fields(folder / "data_1005/fig18_fields.nc", rows, fields)
+    table = "1005_5284_trap_bounds.csv"
+    write_rows(folder / table, rows)
+    path = folder / "data_1005/fig18_fields.nc"
+    archive_centres(path, rows, fields, "Fig. 18", table)
 
 
 def collect_sensitivity(runs, folder=OUT):
@@ -408,10 +437,10 @@ def collect_sensitivity(runs, folder=OUT):
                     label + "_overlap": low <= b and high >= a,
                 }
             )
-    write_rows(folder / "1005_5284_trap_sensitivity.csv", rows)
-    kd.trap_fields(
-        folder / "data_1005/fig18_sensitivity.nc", rows, fields, sensitivity=True
-    )
+    table = "1005_5284_trap_sensitivity.csv"
+    write_rows(folder / table, rows)
+    path = folder / "data_1005/fig18_sensitivity.nc"
+    archive_centres(path, rows, fields, "Fig. 18", table)
 
 
 def verify(run, *, maps=False, sensitivity=False):
@@ -421,7 +450,7 @@ def verify(run, *, maps=False, sensitivity=False):
     if sensitivity:
         table, fields = "trap_sensitivity", "fig18_sensitivity"
     rows = read_rows(OUT / f"1005_5284_{table}.csv")
-    archived = kd.load(OUT / "data_1005" / f"{fields}.nc")
+    archived = read_arrays(OUT / "data_1005" / f"{fields}.nc", as_dict=True)
     (i,) = np.nonzero(np.asarray(archived["run"]) == run)[0]
     (row,) = [r for r in rows if r["run"] == run]
     box = eq.trapped_gaussian_bounds(

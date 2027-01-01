@@ -1,8 +1,8 @@
 r"""Exclude pairing at the four positive readings in Fig. 18 of arXiv:1005.5284.
 
 For each reading, allow every potential within 0.1 of -u/2 on the open
-10 by 10 square. This implements the corner argument in the adjoining
-README. The numerical eigensolver only proposes a matrix majorant.
+10 by 10 square. This implements the corner argument in
+`proofs_1005_5284.md`. The numerical eigensolver only proposes a matrix majorant.
 Integer arithmetic checks its validity and all strict inequalities.
 """
 

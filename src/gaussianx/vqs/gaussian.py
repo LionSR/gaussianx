@@ -465,29 +465,6 @@ class FermionGaussian(ProjectedFlow):
         return cls(fermions.normal_covariance(C))
 
     @property
-    def real_majorana_block(self) -> Array:
-        r"""Upper right Majorana block of a state with real Nambu covariance.
-
-        For $\Gamma_f$ real, $\Gamma_m$ has off-diagonal blocks $R,-R^T$
-        and vanishing diagonal blocks. Purity is equivalent to orthogonality
-        of $R$. This representation includes spin mixing and pairing.
-        """
-        if jnp.iscomplexobj(self.Gamma_f):
-            raise ValueError("This representation requires a real Nambu covariance.")
-        n = self.Gamma_f.shape[-1] // 2
-        return fermions.majorana_covariance(self.Gamma_f)[..., :n, n:]
-
-    @classmethod
-    def from_real_majorana_block(cls, block: Array):
-        r"""Reconstruct the real Nambu covariance from $R=(\Gamma_m)_{12}$."""
-        if block.ndim < 2 or block.shape[-1] != block.shape[-2] or jnp.iscomplexobj(block):
-            raise ValueError("Expected a square real Majorana block.")
-        eye = jnp.eye(block.shape[-1], dtype=block.dtype)
-        C = eye/2 + (block + block.mT)/4
-        F = (block - block.mT)/4
-        return cls(jnp.block([[eye-C,F],[-F,C]]))
-
-    @property
     def spin_block(self) -> Array:
         r"""Return the covariance in the $(c_\downarrow,c_\uparrow^\dagger)$ block.
 

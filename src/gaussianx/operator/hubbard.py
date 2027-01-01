@@ -259,24 +259,6 @@ class Hubbard(NamedTuple):
         nu = jnp.diagonal(up, axis1=-2, axis2=-1).real
         return kinetic + jnp.sum(self.U * nd * nu, axis=-1)
 
-    def real_block_energy(self, R: Array) -> Array:
-        r"""Total energy of a real Gaussian state from its Majorana block.
-
-        For $R=(\Gamma_m)_{12}$, $n_i=(1+R_{ii})/2$. At each site the
-        exchange and pairing corrections to the double occupancy combine
-        into $-R_{\downarrow\uparrow}R_{\uparrow\downarrow}/4$.
-        """
-        N = self.hopping.shape[-1]
-        if R.shape[-2:] != (2*N,2*N) or jnp.iscomplexobj(R) or jnp.iscomplexobj(self.hopping):
-            raise ValueError("Expected real hopping and a real (2V,2V) Majorana block.")
-        dd, uu = R[..., :N,:N], R[..., N:,N:]
-        def diagonal(x):
-            return jnp.diagonal(x,axis1=-2,axis2=-1)
-        n = (1 + diagonal(dd))*(1 + diagonal(uu))
-        exchange = diagonal(R[..., :N,N:])*diagonal(R[..., N:,:N])
-        t = jnp.trace(self.hopping) + 0.5*jnp.sum((dd+uu)*self.hopping, axis=(-2,-1))
-        return t + 0.25*jnp.sum(self.U*(n-exchange), axis=-1)
-
     def orbital_energy(self, orbitals: Array, *, up_holes: bool = False) -> Array:
         r"""Total energy of a determinant with possibly spin-mixed columns.
 

@@ -25,16 +25,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from gaussianx.experiment import Config, read_rows, run_cli, write_rows
+from gaussianx.experiment import Config, read_arrays, read_rows, run_cli, write_rows
 from gaussianx.lattice import rectangular_hopping
 from gaussianx.models import hubbard_equilibrium as eq
 from gaussianx.vqs import CollinearGeminals, QuartetGaussian
 
 if __package__:
-    from . import kraus_data as kd
     from .reproduce_1305_4577 import TABLE_1
 else:
-    import kraus_data as kd
     from reproduce_1305_4577 import TABLE_1
 
 
@@ -76,7 +74,7 @@ def hopping():
 
 def original_trials(folder):
     """Enclose the two primary fits that already use real spin frames."""
-    reference = kd.load(folder / "1305_4577_states.nc")
+    reference = read_arrays(folder / "1305_4577_states.nc", as_dict=True)
     for row in read_rows(folder / "1305_4577_table1.csv"):
         u = int(float(row["U"]))
         if u == 5:
@@ -107,10 +105,10 @@ def trials(verify=False, folder=OUT):
     rows = []
     for stem, family in (("determinant_bounds", "gHFT"), ("populations", "FSBS4")):
         tables = (
-            {None: kd.load(folder / "1305_4577_determinants.nc")}
+            {None: read_arrays(folder / "1305_4577_determinants.nc", as_dict=True)}
             if family == "gHFT"
             else {
-                int(u): kd.load(folder / f"1305_4577_populations_U{u:g}.nc")
+                int(u): read_arrays(folder / f"1305_4577_populations_U{u:g}.nc", as_dict=True)
                 for u in TABLE_1.index
             }
         )

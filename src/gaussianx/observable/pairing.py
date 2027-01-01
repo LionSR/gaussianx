@@ -55,27 +55,6 @@ def gaussian_pairing_per_particle(state: FermionGaussian) -> Array:
     return (2.0 / jnp.maximum(n_tot, 1.0e-12)) * jnp.sum(jnp.abs(F) ** 2)
 
 
-def pair_wavefunction_momentum(
-    state: FermionGaussian, shape: tuple[int, int], *, thouless: bool = False
-) -> Array:
-    r"""Squared pair amplitudes on the two-particle momentum grid.
-
-    By default return $|\langle a_{\mathbf{k}_1\downarrow}
-    a_{\mathbf{k}_2\uparrow}\rangle|^2$. For the wave function in
-    Fig. 20 of arXiv:1005.5284 use the Thouless matrix instead, setting
-    `thouless=True`. This requires a pure input with nonzero
-    vacuum overlap. A trapped state can have weight away from
-    $\mathbf{k}_1+\mathbf{k}_2=0$.
-    """
-    lx, ly = shape
-    n_sites = lx * ly
-    amplitude = state.thouless_matrix() if thouless else state.pairing_matrix
-    F_du = amplitude[..., :n_sites, n_sites:].reshape((*amplitude.shape[:-2], lx, ly, lx, ly))
-    phi_k = jnp.fft.fft2(F_du, axes=(-4, -3))
-    phi_k = jnp.fft.fft2(phi_k, axes=(-2, -1)) / float(n_sites)
-    return jnp.abs(phi_k) ** 2
-
-
 class GeminalPairingResult(NamedTuple):
     r"""A product of geminals, a maximizing basis and its pairing measure."""
 
@@ -329,7 +308,6 @@ __all__ = [
     "gaussian_pairing",
     "gaussian_pairing_per_particle",
     "geminal_pairing",
-    "pair_wavefunction_momentum",
     "pairing_witness",
     "positive_bonds",
 ]

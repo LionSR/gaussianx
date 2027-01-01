@@ -59,7 +59,6 @@ from .pairing import (
     gaussian_pairing,
     gaussian_pairing_per_particle,
     geminal_pairing,
-    pair_wavefunction_momentum,
     pairing_witness,
 )
 from .purification import (
@@ -132,7 +131,6 @@ __all__ = [
     "microscope",
     "non_gaussianity",
     "geminal_pairing",
-    "pair_wavefunction_momentum",
     "pairing",
     "pairing_witness",
     "purification",

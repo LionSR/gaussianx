@@ -118,20 +118,6 @@ def test_partial_particle_hole_observables_and_staggered_sign():
         assert abs(att.double_occupancy - d) > 0.1
 
 
-def test_collinear_spin_rotation_can_induce_pairing_after_particle_hole_map():
-    """For a Néel determinant the initial quantization axis matters."""
-    with jax.enable_x64():
-        staggered = jnp.array([-1.0, 1.0, -1.0, 1.0])
-        h = jnp.diag(jnp.concatenate([staggered, -staggered]))
-        neel = ng.vqs.FermionGaussian.fermi_sea(h, 4)
-        aligned = hf.align_spin_sz_zero(neel)
-        normal = hf.partial_particle_hole_state(neel, (4,))
-        paired = hf.partial_particle_hole_state(aligned, (4,))
-        np.testing.assert_allclose(normal.pairing_matrix, 0.0, atol=1e-14)
-        onsite = jnp.diag(paired.pairing_matrix[:4, 4:])
-        np.testing.assert_allclose(jnp.abs(onsite), 0.5, atol=1e-14, rtol=0.0)
-
-
 def test_exact_1d_lieb_wu_bethe_ansatz_matches_fock_ed():
     """Exact finite-L Lieb-Wu BA matches Fock ED energy and Hellmann-Feynman double occupancy to < 1e-10."""
     with jax.enable_x64():

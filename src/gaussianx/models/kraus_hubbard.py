@@ -32,7 +32,7 @@ def harmonic_trap(shape: tuple[int, int]) -> Array:
 
 
 def trapped_hubbard(shape: tuple[int, int], u: float, trap: float) -> Hubbard:
-    r"""Return the square Hubbard model of arXiv:1005.5284 in a trap of strength $V_t$, Eq. (25).
+    r"""Return the square Hubbard model of arXiv:1005.5284 in a trap of strength $V_t$, Eqs. (30) and (31).
 
     $$
     H = -\sum_{\langle xy\rangle\sigma} (c^\dagger_{x\sigma} c_{y\sigma} + \mathrm{h.c.})

@@ -1,975 +1,863 @@
-r"""Equilibrium and time-dependent Gaussian theory in arXiv:1005.5284v2.
+r"""Figs. 2 to 24 and Table I of `arXiv:1005.5284`: Gaussian states of the Hubbard model on a square lattice.
 
-Use --plot-only with the archived numerical tables. The calculation
-runs the independent stages in order, reusing completed experiment runs.
-The auxiliary-field comparisons in Figs. 7 and 9 have their own run grid
-in ../hubbard_fgs/projector.py. See README.md for the two workflows.
+    python benchmarks/kraus_hubbard/reproduce_1005_5284.py                  # compute the runs of the trap
+    python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage collect  # write the tables and draw
+    python benchmarks/kraus_hubbard/reproduce_1005_5284.py --stage plot     # draw from the tables
+
+`README.md` explains the method and the settings. The Hamiltonian is H = -sum c^+ c + u sum n_up n_down + sum mu_x n_x
+on 10 x 10 sites, so the uniform system is half filled at mu = -u/2. Energies belong to the whole lattice and have the
+hopping as their unit. Where the published points need other settings than the paper states, the column `stated` holds
+the results for the stated ones. Where the paper leaves the share of the pairing open, this column belongs to states
+without a staggered density.
 """
 
-from __future__ import annotations
-
+from collections import deque
+from copy import replace
+from functools import cache, partial
+from itertools import product
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.patheffects as pe
-import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+from jax.scipy.linalg import block_diag
+from scipy.interpolate import RegularGridInterpolator
 
-from gaussianx import plotting as gp
-from gaussianx.experiment import Config, run_cli
+from gaussianx.experiment import Config, SweepOptions, draw_figures, make_files, read_data, run_cli
+from gaussianx.lattice import PeriodicLattice, dispersion_cubic, rectangular_hopping
+from gaussianx.minimizers import minimize_multistart
+from gaussianx.models import hubbard_equilibrium as equilibrium
+from gaussianx.models.hubbard_evolution import half_filled_ramp, spin_block_ramp
+from gaussianx.models.kraus_hubbard import harmonic_trap, rotate_spin_axis, spin_correlations, trapped_hubbard
+from gaussianx.observable.mean_field import bcs_occupations, critical_beta
+from gaussianx.solvers import lowest_from_neighbors
+from gaussianx.vqs import FermionGaussian
 
 if __package__:
-    from . import kraus_data as kd
-    from . import (
-        compare_equilibrium,
-        compare_maps,
-        ramps,
-        trap_scan,
-        trap_thermal,
-        uniform,
-    )
+    from . import figures_1005 as figures
 else:
-    import kraus_data as kd
-    import compare_equilibrium, compare_maps, ramps, trap_scan, trap_thermal, uniform
+    import figures_1005 as figures
 
-OUT = Path(__file__).resolve().parent
-DATA = OUT / "data_1005"
-VT = (0.0, 0.05, 0.1, 0.25)
-BLUE, RUST, TEAL, GOLD, PLUM, INK, GRAY = gp.PALETTE
-BETA = r"$\beta t$"
-U = "$u/t$"
-MU = r"$\mu/t$"
-ENERGY = "$E/t$"
-TRAP = "$V_t/t$"
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data_1005" / "figures"
+SHAPE, SITES = (10, 10), 100
+CENTRE = 44  # one of the four sites next to the centre of the trap
+TRAPS = (0.0, 0.05, 0.1, 0.25)
+EXPONENTS = {-5: 0.87, -6: 0.90, -7: 0.80, -8: 1.04, -9: 1.14, -10: 1.00}  # Table I
+CORNERS = [(0, 0), (5, 0), (5, 5), (0, 0)]
 
 
-class Options(Config):
-    root: Path = Path("runs")
-    plot_only: bool = False
+def levels(length: int = 10) -> jax.Array:
+    return dispersion_cubic((length, length), double_bonds=False).reshape(length, length)
 
 
-def save(fig, number):
-    name = f"repro_1005_fig{number}"
-    gp.savefig(
-        fig,
-        OUT / "figs_1005" / f"{name}.pdf",
-        webp=OUT.parents[1] / "docs/assets/benchmarks/kraus_hubbard" / f"{name}.webp",
-        close=True,
-    )
+def published(figure: int, quantity: str | None = None) -> pd.DataFrame:
+    """Points of a published figure with the reading errors `dx` and `dy`."""
+    table = pd.read_csv(HERE / "published_1005_5284_equilibrium.csv")
+    table = table[table["figure"] == figure]
+    return table if quantity is None else table[table["quantity"] == quantity]
 
 
-def contrast(contour):
-    """Keep contours and labels legible at both ends of a colour scale."""
-    contour.set_path_effects([pe.withStroke(linewidth=1.8, foreground=INK)])
-    for label in contour.labelTexts:
-        label.set_path_effects([pe.withStroke(linewidth=2.1, foreground=INK)])
+def published_ramps(figure: int) -> pd.DataFrame:
+    """Points of the published Figs. 21 to 24. `T_f` is missing for the ground states."""
+    return pd.read_csv(HERE / "published_1005_5284_ramps.csv").query("figure == @figure")
 
 
-def markers(ax, x, y, color=INK, marker="o", label=None, *, every=1):
-    """Use open symbols exclusively for published data."""
-    ax.plot(
-        np.asarray(x)[::every],
-        np.asarray(y)[::every],
-        ls="none",
-        marker=marker,
-        mfc="white",
-        mec=color,
-        mew=0.8,
-        ms=3.6,
-        zorder=4,
-        label=label,
-    )
+def grid_path(corners: list[tuple[int, int]]) -> np.ndarray:
+    """Points of a grid on the straight lines between corners."""
+    steps = [np.linspace(a, b, max(abs(np.subtract(b, a))) + 1)[1:] for a, b in zip(corners, corners[1:])]
+    return np.vstack([corners[:1], *steps]).astype(int)
 
 
-def line(color, text, style="-"):
-    return Line2D([], [], color=color, ls=style, label=text)
+# ---------------------------------------------------------------------------
+# The uniform system: attraction
+# ---------------------------------------------------------------------------
 
 
-def symbol(text="Published", color=INK, shape="o"):
-    return Line2D([], [], ls="none", marker=shape, mfc="white", mec=color, label=text)
+@cache
+def paired_weights() -> pd.Series:
+    """Share of the pairing in the states of the paper at half filling, from the points for V_t = 0 in Fig. 18.
+
+    A rotation between pairing and a staggered density leaves the energy unchanged and multiplies the pairing by a
+    number between 0 and 1. The paper does not state this number, which can differ from one interaction to the next.
+    """
+    points = published(18).query("V_t == 0 and u < 0").set_index("u")["published"]
+    return points / [equilibrium.half_filled_bcs(levels(), -u).pairing.item() for u in points.index]
 
 
-def key(fig, handles, ncol=None):
-    fig.legend(
-        handles=handles,
-        ncols=ncol or len(handles),
-        loc="outside lower center",
-        columnspacing=1.5,
-        handletextpad=0.5,
-    )
+def descent(u: float, mu: float) -> float:
+    """Energy that the evolution in imaginary time reaches for an attraction u."""
+    flow = equilibrium.uniform_descent(levels(), u, mu, 0.1 - u / 4, dt=0.035, max_steps=250_000)
+    return flow.checked().objective.item()
 
 
-def indexed(k, n=10):
-    return plt.get_cmap("viridis")(0.05 + 0.81 * (k - 1) / max(1, n - 1))
+def fig2() -> pd.DataFrame:
+    """Energies at half filling. A particle-hole transformation of one spin shows that they are even in u."""
+    g = np.arange(11)
+    half = {
+        "exact": [equilibrium.half_filled_bcs(levels(), x).energy.item() for x in g],
+        "descent": [descent(-x, x / 2) for x in g],
+    }
+    table = pd.DataFrame({"u": g} | {name: values - SITES * g / 4 for name, values in half.items()})
+    return pd.concat([table[:0:-1].assign(u=-g[:0:-1]), table])
 
 
-def groups(values, *, letter="u", colors=gp.PALETTE):
-    return [line(col, f"${letter}={x:g}$") for x, col in zip(values, colors)]
+def fig3() -> pd.DataFrame:
+    """`stated` takes the potential of Eq. (27), which contains -u/2 in addition to the potential on the axis."""
+    rows = []
+    solve = jax.vmap(equilibrium.uniform_bcs, (None, None, 0))
+    for u in (-2.0, -6.0, -10.0):
+        mu = np.arange(101) / 20
+        exact, stated = (np.asarray(solve(levels(), u, x).energy) + SITES * u / 4 for x in (mu, mu - u / 2))
+        reached = [descent(u, x) + SITES * u / 4 if 2 * x % 1 == 0 else np.nan for x in mu]
+        rows.append(pd.DataFrame({"u": u, "mu": mu, "exact": exact, "descent": reached, "stated": stated}))
+    return pd.concat(rows)
 
 
-def uniform_ground(a, comp):
-    fig, ax = plt.subplots(figsize=(6.1, 3.5))
-    ax.plot(
-        a["u_dense_fig2"], a["E_dense_fig2"], color=BLUE, lw=1.45, label="Gap equation"
-    )
-    ax.plot(
-        a["us_gs"],
-        a["E_num_gs"],
-        color=RUST,
-        marker=".",
-        ls="none",
-        ms=4.5,
-        zorder=5,
-        label="Imaginary time",
-    )
-    t = comp[comp.figure == 2]
-    markers(ax, t.x, t.published, label="Published", marker="s")
-    ax.set(xlabel=U, ylabel=ENERGY, xticks=range(-10, 11, 2))
-    ax.legend(loc="lower center", ncols=1)
-    save(fig, 2)
+@jax.jit
+def cooling_curve(g, beta):
+    """Free energies for falling beta, each from an iteration that starts at the gap of the one before."""
 
-    fig, axes = plt.subplots(1, 2, figsize=(8.5, 3.8), sharey=True)
-    colors = gp.PALETTE[:3]
-    for j, u in enumerate(a["us_fig3"]):
-        t = comp[(comp.figure == 3) & (comp.u == u)]
-        for ax, model in zip(axes, ("Eq. (27)", "shifted potential"), strict=True):
-            z = t[t.model == model]
-            if model == "Eq. (27)":
-                ax.plot(z.x, z.calculated, color=colors[j])
-            else:
-                ax.plot(a["mus_fig3_ex"], a["E_fig3_ex"][j], color=colors[j])
-            markers(ax, z.x, z.published, colors[j])
-    axes[0].set(title="Potential in Eq. (27)", ylabel=ENERGY)
-    axes[1].set_title("Shifted potential")
-    for ax in axes:
-        ax.set(xlabel=MU, xticks=range(6))
-    key(fig, groups(a["us_fig3"]) + [symbol()])
-    save(fig, 3)
+    def temperature(gap, beta):
+        found = equilibrium.half_filled_gibbs(levels(), g, beta, gap)
+        return found.value, (found.aux.free_energy, found.converged)
 
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.8), sharey=True)
-    for i, u in enumerate(a["us_fig4"]):
-        f = a["F_fig4_num"][i]
-        c = indexed(-u)
-        t = comp[(comp.figure == 4) & (comp.u == u) & (comp.model == "Eq. (27)")]
-        for j, ax in enumerate(axes):
-            ax.plot(a["betas_fig4_num"], f - j * 25 * u, color=c)
-            markers(ax, t.x, t.published, c, every=2)
-    axes[0].set(title="Eq. (27)", ylabel="$F/t$")
-    axes[1].set(title="Constant removed", ylabel="$(F-25u)/t$")
-    for ax in axes:
-        ax.set(xlabel=BETA)
-    key(fig, [line(indexed(j), f"$u={-j}$") for j in (1, 4, 7, 10)] + [symbol()])
-    save(fig, 4)
-
-    fig, axes = plt.subplots(1, 3, figsize=(10.8, 3.8), width_ratios=(1.03, 1.03, 1))
-    axes[1].sharey(axes[0])
-    axes[1].tick_params(labelleft=False)
-    for j, model in enumerate(("uniform BCS", "direction from Fig. 18")):
-        ax = axes[j]
-        for u in (-5, -6, -7, -8, -9, -10):
-            t = comp[
-                (comp.figure == 5) & (comp.u == u) & (comp.model == model)
-            ].sort_values("x")
-            c = indexed(-u - 4, 6)
-            ax.plot(t.x, t.calculated, color=c)
-            markers(ax, t.x, t.published, c, every=9)
-            ax.plot(a["beta_c_fig5"][-u - 5], 0.0, marker="|", ms=9, color=c)
-        ax.set(xlabel=BETA, xlim=(0.19, 1.22))
-    axes[0].set(title="Uniform paired state", ylabel="Pairing per site")
-    axes[1].set_title("Direction inferred from Fig. 18")
-    # Resolve differences smaller than the width of the line in Fig. 5.
-    # This panel compares the coordinates of the actual vertices at u=-6.
-    verts = pd.read_csv(OUT / "1005_5284_fig5_vertices.csv")
-    v = verts[(verts.u == -6) & verts.beta.between(0.75, 0.81)]
-    exact = v[v.steps == 0].set_index("beta")
-    limited = v[v.steps == 100].set_index("beta")
-    if len(exact) != 7 or not exact.index.equals(limited.index):
-        raise ValueError("Missing or unequal inverse-temperature grids.")
-    ax = axes[2]
-    ax.axhline(0, color=GRAY, lw=0.9, ls="--", label="Equilibrium")
-    ax.plot(
-        exact.index,
-        1e3 * (limited.predicted - exact.predicted),
-        c=RUST,
-        label="100 updates",
-    )
-    ax.errorbar(
-        exact.index,
-        -1e3 * exact.difference,
-        yerr=1e3 * exact.dy,
-        fmt="o",
-        mfc="white",
-        mec=INK,
-        color=INK,
-        ms=4,
-        capsize=2,
-        lw=0.8,
-        label="Published vertices",
-    )
-    ax.set(
-        title=r"Near the transition, $u=-6t$",
-        xlabel=BETA,
-        ylabel=r"$10^3(P-P_{\mathrm{eq}})$",
-        xticks=(0.75, 0.77, 0.79, 0.81),
-    )
-    ax.set_ylim(-0.6, 6)
-    ax.legend(loc="upper right", fontsize=7.6)
-    key(fig, [line(indexed(j, 6), f"$u={-4 - j}$") for j in range(1, 7)] + [symbol()])
-    save(fig, 5)
-
-    fig, ax = plt.subplots(figsize=(6.1, 3.7))
-    x, y = a["us_fig6"], a["mus_fig6"]
-    mesh = ax.pcolormesh(
-        x, y, a["P_fig6"], shading="nearest", rasterized=True, cmap="viridis"
-    )
-    cs = ax.contour(
-        x[::4],
-        y[::4],
-        a["N_fig6"][::4, ::4],
-        [50, 100, 150],
-        colors="white",
-        linewidths=1,
-    )
-    contours = pd.read_csv(OUT / "published_1005_5284_fig6_particles.csv")
-    samples = contours.iloc[::15]
-    ax.scatter(
-        samples.u,
-        samples.mu,
-        s=6,
-        c=INK,
-        linewidths=0,
-        zorder=4,
-        label="Published contours",
-    )
-    fig.legend(loc="outside lower center", fontsize=8)
-    ax.clabel(cs, fmt="%d", fontsize=8, manual=[(-7.3, 4.65), (-5, 2.5), (-7.3, 2.35)])
-    contrast(cs)
-    ax.set(xlabel=U, ylabel=MU, xlim=(-10, -1), ylim=(0, 5))
-    fig.colorbar(mesh, ax=ax, label="Pairing per site")
-    save(fig, 6)
+    return jax.lax.scan(temperature, equilibrium.half_filled_bcs(levels(), g).gap, beta, reverse=True)[1]
 
 
-def projector_controls(a):
-    rows = pd.read_csv(OUT / "1005_5284_projector.csv")
-    fig, axes = plt.subplots(1, 3, figsize=(9.2, 3.55), sharey=True)
-    for ax, L in zip(axes, (8, 10, 12), strict=True):
-        t = rows[(rows.figure == 7) & (rows.L == L)]
-        hist = t.dropna(subset=["hirsch"])
-        ax.errorbar(
-            t.u, t.projector, yerr=t.se, color=BLUE, marker=".", ms=6, capsize=2
+def fig4() -> pd.DataFrame:
+    """Free energies at half filling without the constant u V / 4 of Eq. (27), which `stated` contains."""
+    beta = np.arange(40, 161) / 100
+    rows = []
+    for g in range(1, 11):
+        exact = jax.vmap(equilibrium.half_filled_bcs, (None, None, 0))(levels(), g, beta).free_energy
+        iterated, converged = cooling_curve(g, beta)
+        assert converged.all()
+        curves = {"exact": exact, "iterated": iterated, "stated": exact - SITES * g / 4}
+        rows.append(pd.DataFrame({"u": -g, "beta": beta} | curves))
+    return pd.concat(rows)
+
+
+@jax.jit
+def updated_gaps(g, beta, updates):
+    """Gap and pair amplitudes for falling beta, each after a given number of updates of the gap of the one before."""
+
+    def temperature(gap, x):
+        beta, updates = x
+
+        def update(_, state):
+            return equilibrium.half_filled_update(levels(), g, beta, state[0])
+
+        end = jax.lax.fori_loop(0, updates, update, (gap, jnp.zeros(SHAPE)))
+        return end[0], end
+
+    start = equilibrium.half_filled_bcs(levels(), g).gap
+    return jax.lax.scan(temperature, start, (beta, jnp.broadcast_to(updates, beta.shape)), reverse=True)[1]
+
+
+def fig5() -> pd.DataFrame:
+    """Pairing with the weights of Fig. 18, from the gap equation and after 100 updates for each temperature."""
+    beta, rows = np.arange(1, 121) / 100, []
+    for u, weight in paired_weights().loc[-10:-5].items():
+        exact = jax.vmap(equilibrium.half_filled_bcs, (None, None, 0))(levels(), -u, beta).pairing
+        amplitudes = np.asarray(updated_gaps(-u, beta, 100)[1])
+        iterated = 2 * (amplitudes**2).mean(axis=(1, 2))
+        curves = {"iterated": weight * iterated, "exact": weight * exact, "stated": exact}
+        rows.append(pd.DataFrame({"u": u, "beta": beta} | curves))
+    return pd.concat(rows)
+
+
+def table1() -> pd.DataFrame:
+    """Exponents from straight lines through log P against log(T_c - T) at the first nine temperatures below T_c.
+
+    1/T_c is the value of the grid of inverse temperatures that lies next to the exact one, `beta_c`.
+    """
+    curves, weights, rows = fig5().groupby("u"), paired_weights(), []
+    for u, printed in EXPONENTS.items():
+        beta_c = critical_beta(levels(), -u / 2).item()
+        nearest = round(beta_c, 2)
+        points = curves.get_group(u).query("beta > @nearest + 1e-9")[:9]
+        distance = np.log(1 / nearest - 1 / points["beta"])
+        slopes = {name: np.polyfit(distance, np.log(points[name]), 1)[0] for name in ("iterated", "exact")}
+        rows.append({"u": u, "beta_c": beta_c, "weight": weights[u], "published": printed} | slopes)
+    return pd.DataFrame(rows)
+
+
+def fig6() -> pd.DataFrame:
+    """Pairing and number of particles in the ground states, with the weights of Fig. 18 at half filling."""
+    weights, rows = paired_weights(), []
+    for u, mu in product(range(-10, 0), np.arange(11) / 2):
+        state = equilibrium.uniform_bcs(levels(), u, mu)
+        weight = weights[u] if mu == -u / 2 else 1.0
+        rows.append((u, mu, 2 * SITES * state.density.item(), weight * state.pairing.item(), state.pairing.item()))
+    return pd.DataFrame(rows, columns=["u", "mu", "particles", "pairing", "stated"])
+
+
+# ---------------------------------------------------------------------------
+# The uniform system: repulsion at half filling
+# ---------------------------------------------------------------------------
+
+
+def fig7() -> pd.DataFrame:
+    """Energies per site, and their relative differences from the Monte Carlo energies of Hirsch for T = 0."""
+    monte_carlo = {2: -1.17, 4: -0.88, 8: -0.48}  # Phys. Rev. B 31, 4403 (1985)
+    rows = []
+    for (u, reference), length in product(monte_carlo.items(), (8, 10, 12)):
+        energy = equilibrium.half_filled_bcs(levels(length), u).energy.item() / length**2
+        rows.append((length, u, energy, reference, energy / reference))
+    table = pd.DataFrame(rows, columns=["L", "u", "energy", "reference", "error"])
+    return table.assign(error=1 - table["error"])
+
+
+def neel_state(u: float, weight: float) -> FermionGaussian:
+    """Ground state at half filling. `weight` is the squared projection of the Néel axis on the z axis."""
+    signs = jnp.asarray(PeriodicLattice.hypercube(SHAPE).sublattice_signs())
+    field = equilibrium.half_filled_bcs(levels(), u).gap * jnp.diag(signs)
+    hopping = rectangular_hopping(SHAPE, pbc=True)
+    state = FermionGaussian.fermi_sea(block_diag(hopping + field, hopping - field), SITES)
+    return rotate_spin_axis(state, jnp.arccos(jnp.sqrt(weight)))
+
+
+def magnetic_points() -> pd.DataFrame:
+    """Points of Figs. 10 and 11: the correlation `C` at the distance (x, y), and `S` at the momentum pi (x, y) / 5."""
+    return pd.read_csv(HERE / "published_1005_5284_fig10_11.csv")
+
+
+@jax.jit
+def neel_correlations(u, weight):
+    """Correlations C(x, y) and S(x, y) for a squared projection `weight` of the Néel axis."""
+    C, _, S = spin_correlations(neel_state(u, weight), SHAPE)
+    return C, S
+
+
+@cache
+def neel_weights() -> pd.Series:
+    """Squared projections of the Néel axis on the z axis for u = 1 to 10, from a fit to the points of Fig. 10.
+
+    Every direction of the axis has the same energy. The correlations are linear functions of the squared projection.
+    """
+    weights = {}
+    for u, points in magnetic_points().query("quantity == 'C'").groupby("u"):
+        across, along = (np.asarray(neel_correlations(float(u), x)[0])[points["x"], points["y"]] for x in (0.0, 1.0))
+        weights[u] = np.dot(along - across, points["value"] - across) / np.dot(along - across, along - across)
+    return pd.Series(weights)
+
+
+def fig8() -> pd.DataFrame:
+    """Mean number of particles in plane waves with momenta pi (x, y) / 10, which are twice as dense as the levels."""
+    x, y = grid_path([(0, 0), (10, 10), (10, 0), (0, 0)]).T
+    waves = np.exp(1j * np.pi / 10 * (np.stack([x, y], axis=-1) @ np.indices(SHAPE).reshape(2, -1))) / 10
+    rows = []
+    for u in range(1, 11):
+        blocks = np.asarray(neel_state(float(u), 1.0).density_matrix).reshape(2, SITES, 2, SITES)
+        n = np.einsum("ka,sasb,kb->k", waves.conj(), blocks, waves).real / 2
+        rows.append(pd.DataFrame({"u": u, "point": range(len(x)), "x": x, "y": y, "n": n}))
+    return pd.concat(rows)
+
+
+def fig9() -> pd.DataFrame:
+    """Local moments, which do not depend on the direction of the Néel axis.
+
+    `monte_carlo` holds the points in the figure from Fig. 4 of Varney et al., Phys. Rev. B 80, 075116 (2009).
+    """
+    moments = [0.5] + [neel_correlations(float(u), 1.0)[0][0, 0].item() for u in range(1, 11)]
+    table = pd.DataFrame({"u": range(11), "moment": moments})
+    return table.assign(monte_carlo=table["u"].map(published(9, "C0_QMC").set_index("u")["published"]))
+
+
+def fig10_11() -> pd.DataFrame:
+    """Correlations for the fitted directions of the Néel axis."""
+    x, y = grid_path(CORNERS).T
+    rows = []
+    for u, weight in neel_weights().items():
+        C, S = (np.asarray(values)[x, y] for values in neel_correlations(float(u), weight))
+        table = {"u": u, "weight": weight, "point": range(len(x)), "x": x, "y": y, "C": C, "S": S}
+        rows.append(pd.DataFrame(table))
+    return pd.concat(rows)
+
+
+def fig13() -> pd.DataFrame:
+    """Correlations of opposite spins on the sites 1 to 10 of a row with the site 1 for u = 10.
+
+    `A` belongs to one update for each temperature. `stated` is the solution of the gap equation for sites at the
+    distance `site`.
+    """
+    beta = np.arange(1, 101) / 100
+    exact = jax.vmap(equilibrium.half_filled_bcs, (None, None, 0))(levels(), 10.0, beta).gap
+    amplitudes = {
+        "A": updated_gaps(10.0, beta, 1)[1],
+        "stated": jax.vmap(equilibrium.half_filled_update, (None, None, 0, 0))(levels(), 10.0, beta, exact)[1],
+    }
+    projection = np.sqrt(neel_weights()[10])
+    sites = jax.vmap(lambda f: equilibrium.neel_opposite_spin(f, projection)[0])
+    values = {name: np.asarray(sites(f)) for name, f in amplitudes.items()}
+    values["stated"] = np.roll(values["stated"], -1, axis=1)
+    axes = {"site": np.tile(np.arange(1, 11), 100), "beta": beta.repeat(10)}
+    return pd.DataFrame(axes | {name: array.ravel() for name, array in values.items()})
+
+
+def fig14() -> pd.DataFrame:
+    """Correlation of neighbors and fluctuations of the density against the inverse temperature.
+
+    The projection of the Néel axis follows from the last point of every curve of `A`. The iteration takes 200 updates
+    for each temperature until the magnetization vanishes, and then one. For u = 25 it always takes 200. The columns
+    with `stated` belong to the solution of the gap equation.
+    """
+    beta = np.arange(1, 401) / 1000
+    ends = published(14, "A").query("x == 0.4").set_index("u")["published"]
+    rows = []
+    for u, end in ends.items():
+        warm = np.arange(1, 401) < np.floor(1000 * critical_beta(levels(), u / 2).item())
+        updates = np.where(warm & (u > 25), 1, 200)
+        gaps = {
+            "": updated_gaps(u, beta, updates)[0],
+            "_stated": jax.vmap(equilibrium.half_filled_bcs, (None, None, 0))(levels(), u, beta).gap,
+        }
+        table = {"u": u, "beta": beta}
+        for name, gap in gaps.items():
+            m = 2 * np.asarray(gap) / u
+            projection = (2 * np.sqrt(end) - 1) / m[-1]
+            table |= {f"A{name}": (1 + projection * m) ** 2 / 4, f"O_M{name}": (1 - m**2) / 2}
+        rows.append(pd.DataFrame(table | {"projection": projection}))
+    return pd.concat(rows)
+
+
+# ---------------------------------------------------------------------------
+# The trap
+# ---------------------------------------------------------------------------
+
+
+def paired_state(H, mu, beta=jnp.inf, fields=None):
+    """Solve the equations for the density and the anomalous amplitude of every site.
+
+    Returns the matrix of the mean values, these fields, and the density and the pairing.
+    """
+    if fields is None:
+        fields = jnp.stack([jax.nn.sigmoid(-jnp.diag(H.hopping) - mu), jnp.full(SITES, 0.27)])
+    found = equilibrium.singlet_gibbs(*H, fields, beta, potential=mu, tol=1e-9, max_steps=100_000).checked()
+    block = found.value
+    state = {"density": 2 * jnp.diag(block)[SITES:], "pairing": 2 * jnp.sum(block[:SITES, SITES:] ** 2)}
+    return block, found.aux["fields"], state
+
+
+def momentum_densities(block):
+    """Density of holes with the momentum k, and amplitude of a pair with the momenta k and -k, for every k."""
+    waves = PeriodicLattice.square(*SHAPE).F_qr
+    parts = {"holes": block[:SITES, :SITES], "pairs": block[:SITES, SITES:]}
+    return {name: jnp.einsum("ka,ab,kb->k", waves, part, waves.conj()).real for name, part in parts.items()}
+
+
+class AttractiveTrap(Config):
+    """Ground states for an attraction u <= 0 and several potentials mu."""
+
+    u: float
+    V_t: float
+    mu: tuple[float, ...]
+
+    def compute(self, run):
+        H, states = trapped_hubbard(SHAPE, self.u, self.V_t), []
+        for mu in self.mu:
+            block, _, state = paired_state(H, mu)
+            states.append(state | momentum_densities(block))
+        return arrays_of(states, mu=self.mu)
+
+
+class ThermalTrap(Config):
+    """Paired states at half filling for the inverse temperatures 0.01 to 2, each found from the colder one before."""
+
+    u: float
+    V_t: float
+
+    def compute(self, run):
+        H, mu, beta, states = trapped_hubbard(SHAPE, self.u, self.V_t), -self.u / 2, np.arange(200, 0, -1) / 100, []
+        _, fields, _ = paired_state(H, mu)
+        for x in beta:
+            _, fields, state = paired_state(H, mu, x, fields)
+            states.append(state)
+        return arrays_of(states, beta=beta)
+
+
+def arrays_of(states: list[dict], **axis):
+    """Result of a run, without metrics, from the states for the values of one parameter."""
+    arrays = {name: np.asarray(values) for name, values in axis.items()}
+    return {}, arrays | {name: np.stack([np.asarray(state[name]) for state in states]) for name in states[0]}
+
+
+class RepulsiveTrap(Config):
+    """Lowest Slater determinants for a repulsion u with N = 0 to 200 particles and any directions of the spins.
+
+    The minimizations for every N start from random fields, and then from the states for N - 1 and N + 1 until no
+    energy falls.
+    """
+
+    u: float
+    V_t: float
+    starts: int = 16
+    seed: int = 0
+
+    def compute(self, run):
+        H, numbers = trapped_hubbard(SHAPE, self.u, self.V_t), range(2 * SITES + 1)
+        keys = jax.random.split(jax.random.key(self.seed), len(numbers))
+
+        def from_random_fields(N):
+            return lowest_determinant(H, N, random_fields(H, keys[N], self.starts))
+
+        def solve(N, state):
+            return lowest_determinant(H, N, mean_field(H, state)[None])
+
+        def converged(N, best):
+            """The result `best`, continued from its own mean field while the minimization stops early."""
+            for _ in range(3):
+                if best.converged:
+                    break
+                best = solve(N, best.value)
+            return best.checked()
+
+        def neighbors(N):
+            return [M for M in (N - 1, N + 1) if M in numbers]
+
+        def advance(carry):
+            """25 more results from random fields. When all exist, 25 of them become starts for N - 1 and N + 1."""
+            k, results, random_starts, queue = carry
+            if k < len(numbers):
+                part = numbers[k : k + 25]
+                results = [converged(N, from_random_fields(N)) if N in part else old for N, old in enumerate(results)]
+                return k + len(part), results, np.array([best.objective for best in results]), queue
+            waiting = deque(queue[queue >= 0].tolist())
+            found = dict(enumerate(results))
+            found = lowest_from_neighbors(found, neighbors, solve, waiting=waiting, max_points=25)
+            queue = np.array([*waiting, *[-1] * (len(numbers) - len(waiting))])
+            return k, list(found.values()), random_starts, queue
+
+        empty = jax.tree.map(lambda x: jnp.zeros(x.shape, x.dtype), jax.eval_shape(from_random_fields, 0))
+        start = 0, [empty] * len(numbers), np.zeros(len(numbers)), np.array(numbers)
+        finished = lambda carry: carry[0] == len(numbers) and carry[3].max() < 0
+        _, results, random_starts, _ = run.checkpointed(start, advance, finished)
+        states = []
+        for N, best in enumerate(results):
+            best = converged(N, best)
+            density = jnp.diagonal(best.value.density_matrix).real.reshape(2, SITES).sum(axis=0)
+            states.append({"energy": best.objective, "random_starts": random_starts[N], "density": density})
+        return arrays_of(states, N=numbers)
+
+
+@partial(jax.jit, static_argnames="starts")
+def random_fields(H, key, starts):
+    """Hopping of the 200 modes with random complex elements. Every other one has weaker ones and a staggered field."""
+    signs = jnp.asarray(PeriodicLattice.hypercube(SHAPE).sublattice_signs())
+    staggered = jnp.arange(starts) % 2 == 1
+
+    def draw(key, staggered):
+        noise = jax.random.normal(key, (2 * SITES, 2 * SITES), complex) / np.sqrt(4 * SITES)
+        noise *= jnp.where(staggered, 0.5, 2.0)
+        field = 0.3 * H.U * staggered * jnp.concatenate([signs, -signs])
+        return block_diag(H.hopping, H.hopping) + noise + noise.conj().T + jnp.diag(field)
+
+    return jax.vmap(draw)(jax.random.split(key, starts), staggered)
+
+
+@jax.jit
+def mean_field(H, state):
+    """One-body Hamiltonian that has the derivatives of the energy with respect to the density matrix as its entries."""
+    field = jax.grad(lambda C: H.energy(FermionGaussian.from_density(C)))(state.density_matrix)
+    return 0.5 * (field + field.conj().T)
+
+
+@jax.jit
+def lowest_determinant(H, N, fields):
+    """Minimize the energy from the determinants that fill the N lowest levels of every field.
+
+    Without the energies from the single starts (`aux`) the result has the same shapes for any number of fields.
+    """
+    starts = jax.vmap(FermionGaussian.fermi_sea, (0, None))(fields, N)
+    return replace(minimize_multistart(H, starts, normal_only=True, tol=1e-7, max_steps=4000), aux=None)
+
+
+class TrapRamp(Config):
+    """Paired state for u = -6 and mu = 3 while V_t grows from 0.1 to 0.25 in the time T_f, and returns to 0.1."""
+
+    T_f: float
+    steps: int = 20  # for each of the 800 changes of V_t
+
+    def compute(self, run):
+        V_t = 0.25 - 0.15 * np.abs(np.linspace(-1, 1, 801))
+        block, _, _ = paired_state(trapped_hubbard(SHAPE, -6.0, 0.1), 3.0)
+        hopping, potentials = rectangular_hopping(SHAPE), 3 + V_t[:, None] * harmonic_trap(SHAPE)
+        ramp = spin_block_ramp(
+            block, hopping, potentials, jnp.full(len(V_t), -6.0), 2 * self.T_f, substeps=self.steps
         )
-        ax.plot(hist.u, hist.historical_ratio, color=RUST, marker="s", ms=3.4, ls="--")
-        markers(ax, t.u, t.published)
-        ax.set(title=f"$L={L}$", xlabel=U, xticks=[2, 4, 6, 8, 10], ylim=(0, 0.145))
-    axes[0].set_ylabel(r"$|E_{\rm G}-E_{\rm ref}|/|E_{\rm ref}|$")
-    key(
-        fig,
-        [
-            line(BLUE, "Independent projector (1 s.e.)"),
-            line(RUST, "Hirsch extrapolation", "--"),
-            symbol("Published ratio"),
-        ],
-    )
-    save(fig, 7)
-
-    fig, ax = plt.subplots(figsize=(6.2, 3.8))
-    t = rows[rows.figure == 9]
-    literature = pd.read_csv(OUT / "1005_5284_fig9_references.csv")
-    ax.plot(np.arange(11), a["C0_gs"][10:], lw=1.5, color=BLUE, label="Gaussian theory")
-    ax.errorbar(
-        t.u,
-        t.projector,
-        yerr=t.se,
-        ms=5,
-        capsize=2,
-        color=TEAL,
-        marker=".",
-        label="Finite projection (1 s.e.)",
-    )
-    q = pd.read_csv(OUT / "published_1005_5284_equilibrium.csv")
-    z = q[q.quantity == "C0"]
-    markers(ax, z.x, z.published, BLUE, "s", "Published Gaussian")
-    markers(ax, t.u, t.published, INK, "D", "Published QMC")
-    for b, col in zip((4, 12, 24), (RUST, GOLD, PLUM), strict=True):
-        w = literature[literature.beta == b]
-        markers(ax, w.u, w.varney, col, "o", rf"Varney, $\beta t={b}$")
-    ax.set(xlabel=U, ylabel=r"$C(0,0)$", xticks=range(11))
-    ax.legend(loc="lower right", fontsize=7.6, ncol=1)
-    save(fig, 9)
+        arrays = {"energy": ramp.energy, "pairing": SITES * ramp.pairing / ramp.particles}
+        return {}, {"V_t": V_t} | jax.device_get(arrays)
 
 
-def spin_correlations(a, comp):
-    fig, ax = plt.subplots(figsize=(6.6, 3.6))
-    for j in range(10):
-        c = indexed(j + 1)
-        w = comp[(comp.figure == 8) & (comp.u == j + 1)]
-        ax.plot(a["nk31_rep"][j], color=c)
-        markers(ax, w.x, w.published, c, every=3)
-    gamma, x, m = r"$\Gamma$", r"$(\pi,0)$", r"$(\pi,\pi)$"
-    ax.set_xticks([0, 10, 20, 30], [gamma, m, x, gamma])
-    ax.set_ylabel(r"$n_\sigma(\mathbf{k})$")
-    key(fig, [line(indexed(j), f"$u={j}$") for j in (1, 4, 7, 10)] + [symbol()])
-    save(fig, 8)
+# ---------------------------------------------------------------------------
+# Tables of the figures for the trap
+# ---------------------------------------------------------------------------
 
-    rows = pd.read_csv(OUT / "1005_5284_fig10_11_comparison.csv")
-    for number, name, ylabel, ticks in (
-        (10, "C", r"$C(\mathbf{r})$", ["$(0,0)$", "$(5,0)$", "$(5,5)$", "$(0,0)$"]),
-        (11, "S", r"$S(\mathbf{k})$", [gamma, x, m, gamma]),
-    ):
-        fig, axes = plt.subplots(1, 2, figsize=(9.1, 3.7), sharey=True)
-        for ax, field in zip(axes, ("collinear", "inferred"), strict=True):
-            for j in range(1, 11):
-                z = rows[(rows.u == j) & (rows.quantity == name)].sort_values("index")
-                ax.plot(z["index"], z[field], color=indexed(j))
-                markers(
-                    ax,
-                    z["index"],
-                    z.published,
-                    indexed(j),
-                    every=1 if number == 11 else 2,
-                )
-            ax.set_xticks([0, 5, 10, 15], ticks)
-        axes[0].set(title="Collinear Néel state", ylabel=ylabel)
-        axes[1].set_title(
-            "Axis fitted to Fig. 10" if number == 10 else "Axis from Fig. 10"
-        )
-        key(fig, [line(indexed(j), f"$u={j}$") for j in (1, 4, 7, 10)] + [symbol()])
-        save(fig, number)
-
-    fig, axes = plt.subplots(1, 3, figsize=(11.6, 3.8), width_ratios=(1.15, 1, 1))
-    for field, text, c in (
-        ("C_z", "Collinear", BLUE),
-        ("C_xy", "Transverse", TEAL),
-        ("C_iso", "Axis average", GOLD),
-        ("C_inferred", "Fitted direction", RUST),
-    ):
-        axes[0].plot(a["u"], a[field][:, 10], color=c, label=text)
-    z = rows[(rows.quantity == "C") & (rows["index"] == 10)]
-    markers(axes[0], z.u, z.published, label="Published")
-    axes[0].set(xlabel=U, ylabel="$C(5,5)$", xticks=range(1, 11))
-    axes[0].legend(loc="upper left", fontsize=7.6)
-    bounds = pd.read_csv(OUT / "1005_5284_spin_intervals.csv")
-    axes[1].plot(a["u"], a["cos2"], color=RUST, marker=".", label="Fit to Fig. 10")
-    axes[1].plot(
-        bounds.u,
-        bounds.cos2_from_peak,
-        color=BLUE,
-        ls="none",
-        marker="o",
-        mfc="none",
-        ms=6,
-        label="Peak in Fig. 11",
-    )
-    axes[1].axhline(1 / 3, ls=":", lw=1.2, color=GOLD, label="Axis average")
-    axes[1].legend(loc="lower right", fontsize=7.6)
-    axes[1].set(
-        xlabel=U, ylabel=r"$\cos^2\theta$", xticks=range(1, 11), ylim=(-0.02, 1.02)
-    )
-    centre = (bounds.imbalance2_low + bounds.imbalance2_high) / 2
-    axes[2].errorbar(
-        bounds.u, centre, yerr=bounds.imbalance2_high-centre, color=TEAL,
-        fmt="o", ms=3, capsize=3, label="Figs. 10 and 11",
-    )
-    axes[2].axhline(0, color=GRAY, ls="--", label="Fixed equal numbers")
-    axes[2].set(
-        xlabel=U, ylabel=r"$\langle(N_\uparrow-N_\downarrow)^2\rangle$",
-        xticks=range(1, 11), ylim=(-0.7, 20)
-    )
-    axes[2].legend(loc="upper right", fontsize=7.6)
-    save(fig, "10_axis")
+POTENTIALS = tuple(n / 2 for n in range(-10, 11))
+ATTRACTIVE = {(V_t, u): AttractiveTrap(u=float(u), V_t=V_t, mu=POTENTIALS) for V_t in TRAPS[1:] for u in range(-10, 1)}
+REPULSIVE = {(V_t, u): RepulsiveTrap(u=float(u), V_t=V_t) for V_t in TRAPS for u in range(1, 11)}
+WEAK = AttractiveTrap(u=-5.0, V_t=0.01, mu=(2.5,))
+HALVED = {V_t: AttractiveTrap(u=-6.0, V_t=V_t / 2, mu=(3.0,)) for V_t in TRAPS[1:]}
+THERMAL = {(u, V_t): ThermalTrap(u=u, V_t=V_t) for u in (-10.0, -5.0) for V_t in (0.025, 0.05, 0.1, 0.125, 0.25)}
+RAMPS = [TrapRamp(T_f=100.0), TrapRamp(T_f=200.0)]
 
 
-def magnetism(comp):
-    fig, axes = plt.subplots(1, 3, figsize=(11.2, 3.8), width_ratios=(1.12, 1, 1))
-    v = pd.read_csv(OUT / "1005_5284_fig12_sectors.csv")
-    rev = v[v.coefficient == -1]
-    direct = v[v.coefficient == 1]
-    r = comp[(comp.figure == 12)].drop_duplicates("x")
-    ax = axes[0]
-    ax.plot(
-        [-1.5, 1.5], [1, 1], lw=7, color="#e8b640", alpha=0.65,
-        solid_capstyle="butt", label="Exact Gaussian plateau",
-    )
-    ax.plot(
-        rev.mu, rev.n, color=BLUE, lw=2.2, label=r"$-\mu N$, fixed equal populations"
-    )
-    ax.plot(rev.mu, rev.n_mean, color=TEAL, ls="--", label=r"$-\mu N$, equal means")
-    ax.plot(
-        direct.mu,
-        direct.n,
-        color=RUST,
-        ls=":",
-        label=r"$+\mu N$, fixed equal populations",
-    )
-    markers(ax, r.x, r.published, label="Published")
-    ax.set(xlabel=MU, ylabel="Density per site", ylim=(0.68, 1.42), xticks=range(-2, 3))
-    ax.legend(fontsize=7.25, loc="upper left")
-    data = pd.read_csv(DATA / "number_sectors.csv")
-    ax = axes[1]
-    flow = pd.read_csv(OUT / "1005_5284_fig12_flow.csv")
-    fixed = flow[
-        (flow.spin_variance.abs() < 1e-8)
-        & (flow.imbalance.abs() < 1e-8)
-        & flow.converged
+def central_density(V_t: float, density: np.ndarray) -> np.ndarray:
+    """Density at a site next to the centre of the trap. Without a trap all sites are equivalent, and it is the mean."""
+    return density[:, CENTRE] if V_t else density.mean(axis=1)
+
+
+def determinants(runs) -> pd.DataFrame:
+    """Energies and central densities of the lowest determinants with N particles.
+
+    `random_starts` holds the lowest energies from the random starts alone.
+    """
+    tables = []
+    for (V_t, u), run in runs.items():
+        results = run.load_arrays()
+        columns = {name: results[name] for name in ("N", "energy", "random_starts")}
+        columns["density"] = central_density(V_t, results["density"])
+        tables.append(pd.DataFrame({"V_t": V_t, "u": u} | columns))
+    return pd.concat(tables)
+
+
+def lowest_densities(run, potentials) -> np.ndarray:
+    """Densities of the states with the lowest energy E + mu N, for every potential mu."""
+    results = run.load_arrays()
+    energies = results["energy"] + np.multiply.outer(potentials, results["N"])
+    return results["density"][energies.argmin(axis=1)]
+
+
+def fig12(run) -> pd.DataFrame:
+    """Densities for u = 6 and the potential -x - 3 at the abscissa x of the figure: the mean and the extreme sites."""
+    x = np.arange(-4, 5) / 2
+    density = lowest_densities(run, -x - 3)
+    columns = {"mean": density.mean(axis=1), "smallest": density.min(axis=1), "largest": density.max(axis=1)}
+    return pd.DataFrame({"x": x} | columns)
+
+
+def fig15(runs) -> pd.DataFrame:
+    """Central densities."""
+    rows = [
+        (0.0, u, mu, 2 * equilibrium.uniform_bcs(levels(), u, mu).density.item())
+        for u, mu in product(range(-10, 1), POTENTIALS)
     ]
-    observations = (
-        fixed.groupby(["mu", fixed.N_tot.round().astype(int)])
-        .size()
-        .reset_index(name="count")
-    )
-    ax.scatter(
-        -observations.mu,
-        observations.N_tot / 100,
-        s=6 + observations["count"] * 2.7,
-        c=TEAL,
-        alpha=0.72,
-        label="Stationary states",
-    )
-    markers(ax, r.x, r.published, label="Published")
-    ax.set(
-        xlabel=MU,
-        ylim=(0.62, 1.38),
-        xticks=range(-2, 3),
-        title=r"Imaginary time, $-\mu N$",
-    )
-    ax.legend(fontsize=7.5, loc="upper left")
-    # At mu=-2 in the increasing-density convention compare every
-    # converged determinant and its particle–hole conjugate.
-    mask = (data["u"] == 6) & (data["V_t"] == 0) & data["converged"] & data["balanced"]
-    n, e = data["N"][mask], data["energy"][mask]
-    e = np.r_[e, e + 6 * (100 - n)]
-    n = np.r_[n, 200 - n]
-    omega = e - n + 150
-    near = np.arange(70, 101, 2)
-    gap = np.array([omega[n == k].min() for k in near]) - omega[n == 100].min()
-    bounds = pd.read_csv(OUT / "1005_5284_fig12_symmetry.csv")
-    envelope = bounds.groupby("d").excess_lower.min()
-    ax = axes[2]
-    ax.axhline(0, color=GRAY, lw=0.7)
-    ax.plot(near, gap, marker=".", color=BLUE, label="Trial determinants")
-    ax.plot(
-        near[:-1],
-        envelope.loc[100 - near[:-1]],
-        ls="none",
-        color=RUST,
-        marker="^",
-        ms=4.2,
-        label="Spin rotations, lower bound",
-    )
-    ax.scatter([80], [gap[near == 80].item()], color=BLUE, marker="D", s=18, zorder=3)
-    ax.set(
-        xlabel="Particle number",
-        ylabel=r"$(\Omega_N-\Omega_{100})/t$",
-        title=r"$u=6t,\quad H=H_0+2tN$",
-        ylim=(-0.24, 3.78),
-    )
-    ax.legend(loc="upper right", fontsize=7.4)
-    save(fig, 12)
-
-    z = pd.read_csv(OUT / "1005_5284_fig13_comparison.csv")
-    fig, axes = plt.subplots(1, 3, figsize=(9.4, 3.75), sharex=True, sharey=True)
-    for ax, k, title in zip(
-        axes,
-        ("published", "printed_distance", "one_update_index"),
-        ("Published", "Gibbs, distance $d$", "One update, site $d$"),
-        strict=True,
-    ):
-        table = z.pivot(index="d", columns="beta", values=k)
-        mesh = ax.pcolormesh(
-            table.columns,
-            table.index,
-            table,
-            shading="nearest",
-            rasterized=True,
-            cmap="viridis",
-            vmin=0,
-            vmax=1,
-        )
-        ax.set(title=title, xlabel=BETA, yticks=(1, 3, 5, 7, 9), xticks=[0, 0.5, 1.0])
-    axes[0].set_ylabel("Index $d$")
-    fig.colorbar(mesh, ax=axes, label=r"$A(d)$")
-    save(fig, 13)
-
-    knots = pd.read_csv(OUT / "1005_5284_fig14_vertices.csv")
-    fig, axes = plt.subplots(2, 2, figsize=(8.6, 5.9), sharey=True, sharex=True)
-    for ax, u in zip(axes.flat, (25, 50, 75, 100), strict=True):
-        t = comp[(comp.figure == 14) & (comp.u == u)]
-        for model, c, ls in (
-            ("origin average", GRAY, "--"),
-            ("direction from beta=0.4", BLUE, "-"),
-            ("number variance", RUST, "-"),
-        ):
-            z = t[t.model == model].sort_values("x")
-            ax.plot(z.x, z.calculated, color=c, ls=ls)
-            if c != GRAY:
-                markers(ax, z.x, z.published, c, "o" if c == BLUE else "s", every=6)
-        ax.set(title=f"$u={u}t$", xticks=[0, 0.1, 0.2, 0.3, 0.4])
-        # The small tail above the transition is invisible on the main scale.
-        # Compare actual knots at beta <= beta_c, including the last warm point.
-        schedule = "200" if u == 25 else "200 then 1"
-        p = knots[(knots.u == u) & (knots.quantity == "A") & (knots.method == schedule)]
-        end = np.floor(1000 * p.beta_c.iloc[0]) / 1000
-        start = end - 0.016
-        p = p[p.beta.between(start - 1e-8, end + 1e-8)]
-        left, width = (0.117, 0.345) if u == 25 else (0.52, 0.41)
-        sub = ax.inset_axes([left, 0.19, width, 0.26])
-        sub.axhline(0.25, color=BLUE)
-        sub.plot(p.beta, p.calculated, color=PLUM)
-        markers(sub, p.beta, p.published, color=INK, every=2)
-        sub.set(
-            xlim=(start - 0.0005, end + 0.0005),
-            ylim=(0.248, 0.263),
-            xticks=[start, end],
-            yticks=[0.25, 0.26],
-        )
-        sub.tick_params(labelsize=7, length=2, pad=2)
-    for ax in axes[-1]:
-        ax.set_xlabel(BETA)
-    for ax in axes[:, 0]:
-        ax.set_ylabel(r"$A_{1,2},\ O_M$")
-    key(
-        fig,
-        [
-            line(BLUE, r"$A_{1,2}$, inferred direction"),
-            line(GRAY, r"Mean over origins, $z=1$", "--"),
-            line(RUST, r"$O_M$"),
-            line(PLUM, r"$A_{1,2}$, finite iteration"),
-            symbol("Published"),
-        ],
-    )
-    save(fig, 14)
+    densities = {key: run.load_arrays()["density"] for key, run in runs["attractive"].items()}
+    densities |= {key: lowest_densities(run, POTENTIALS) for key, run in runs["repulsive"].items()}
+    for (V_t, u), density in densities.items():
+        rows += [(V_t, u, mu, n) for mu, n in zip(POTENTIALS, central_density(V_t, density), strict=True)]
+    return pd.DataFrame(rows, columns=["V_t", "u", "mu", "density"]).sort_values(["V_t", "u", "mu"])
 
 
-def trap_fields(a, b):
-    fig, axes = plt.subplots(2, 2, figsize=(8.1, 5.85), sharex=True, sharey=True)
-    rows = pd.read_csv(OUT / "1005_5284_fig15_comparison.csv")
-    for j, ax in enumerate(axes.flat):
-        mesh = ax.pcolormesh(
-            a["us"],
-            a["mus"],
-            a["n_center"][j, :-1, :-1],
-            shading="flat",
-            rasterized=True,
-            cmap="cividis",
-            vmin=0,
-            vmax=2,
-        )
-        r = rows[(rows.V_t == VT[j]) & ~rows.corner_00_overlap]
-        ax.scatter(
-            r.u_left + 0.5,
-            r.mu_low + 0.25,
-            s=7,
-            linewidths=0.55,
-            color=np.where(r.corner_00 > 1, INK, "white"),
-            marker="x",
-        )
-        ax.set(title=f"$V_t={VT[j]:g}t$", xticks=[-10, -5, 0, 5, 10], yticks=[-5, 0, 5])
-    for ax in axes[-1]:
-        ax.set_xlabel(U)
-    for ax in axes[:, 0]:
-        ax.set_ylabel(MU)
-    fig.colorbar(mesh, ax=axes, label="Central density")
-    key(
-        fig,
-        [
-            Line2D(
-                [],
-                [],
-                marker="x",
-                ls="none",
-                color=GRAY,
-                label="Outside the published colour interval",
-            )
-        ],
-    )
-    save(fig, 15)
-
-    fig, axes = plt.subplots(2, 4, figsize=(9.2, 5.1), sharex=True, sharey=True)
-    for j, v in enumerate(b["Vts_fig16"]):
-        for i, k in enumerate(("profiles_fig16", "profiles_fig16_nominal")):
-            ax = axes[i, j]
-            mesh = ax.imshow(
-                b[k][j].T,
-                origin="lower",
-                extent=(0.5, 10.5, 0.5, 10.5),
-                vmin=0,
-                vmax=1.2,
-                cmap="viridis",
-            )
-            if i == 0:
-                ax.set_title(f"$V_t={v:g}t$")
-            ax.set(xticks=[1, 5, 10], yticks=[1, 5, 10])
-    axes[0, 0].set_ylabel("Unit centre\n$y$")
-    axes[1, 0].set_ylabel("Fixed potential\n$y$")
-    for ax in axes[1]:
-        ax.set_xlabel("$x$")
-    fig.colorbar(mesh, ax=axes, label="Site density", shrink=0.8)
-    save(fig, 16)
-
-    # Show each computed value, including weak pairing in the dilute limit.
-    # Overlay the published particle contours after interchanging the axes.
-    fig, axes = plt.subplots(2, 2, figsize=(8, 5.85), sharex=True, sharey=True)
-    rows = pd.read_csv(OUT / "published_1005_5284_fig17_particles.csv")
-    intervals = pd.read_csv(OUT / "1005_5284_fig17_mesh_comparison.csv")
-    x, y = a["us"][:11], a["mus"][10:]
-    for j, ax in enumerate(axes.flat):
-        mesh = ax.pcolormesh(
-            x,
-            y,
-            a["P_pp"][j, 10:, :11],
-            shading="nearest",
-            rasterized=True,
-            cmap="viridis",
-            vmin=0,
-            vmax=1,
-        )
-        contour = ax.contour(
-            x,
-            y,
-            a["N_tot"][j, 10:, :11],
-            levels=(50, 100, 150),
-            colors="white",
-            linewidths=0.95,
-        )
-        # Label between consecutive samples so the symbols remain legible.
-        misses = intervals[(intervals.V_t == VT[j]) & ~intervals.exchanged_overlap]
-        for level, segs in zip(contour.levels, contour.allsegs, strict=True):
-            pts = np.concatenate([(seg[1:] + seg[:-1]) / 2 for seg in segs])
-            if not len(pts):
-                continue
-            xx, yy = pts.T
-            clear = np.all(
-                ((xx[:, None] - np.asarray(misses.exchanged_u)) / 0.53) ** 2
-                + ((yy[:, None] - np.asarray(misses.exchanged_mu)) / 0.29) ** 2
-                > 1,
-                axis=1,
-            )
-            rank = (xx + 5) ** 2 / 4 + (yy - 2.5) ** 2 + 5 * ~clear
-            x0, y0 = pts[np.argmin(rank)]
-            if -9.35 < x0 < -0.65 and 0.2 < y0 < 4.8:
-                ax.clabel(
-                    contour, levels=[level], fmt="%d", fontsize=7, manual=[(x0, y0)]
-                )
-        contrast(contour)
-        r = rows[(rows.V_t == VT[j]) & (rows.N > 0)]
-        ax.scatter(
-            -2 * r.mu,
-            -r.u / 2,
-            s=12,
-            facecolors="none",
-            edgecolors="white",
-            linewidths=0.6,
-        )
-        # Use the same axis exchange as for the white particle contours.
-        # Neither the direction from Fig. 18 nor a display cutoff enters.
-        crosses = ax.scatter(
-            misses.exchanged_u,
-            misses.exchanged_mu,
-            s=12,
-            color="white",
-            marker="x",
-            linewidths=0.85,
-            zorder=5,
-        )
-        crosses.set_path_effects([pe.withStroke(linewidth=1.95, foreground=INK)])
-        ax.set(
-            title=f"$V_t={VT[j]:g}t$",
-            xticks=range(-10, 1, 2),
-            xlim=(-10.5, 0.5),
-            ylim=(-0.25, 5.25),
-        )
-    for ax in axes[-1]:
-        ax.set_xlabel(U)
-    for ax in axes[:, 0]:
-        ax.set_ylabel(MU)
-    fig.colorbar(mesh, ax=axes, label="Pairing per particle")
-    key(
-        fig,
-        [
-            symbol("Published $N=50,100,150$ with axes exchanged"),
-            symbol("Pairing outside the contour interval", shape="x"),
-        ],
-    )
-    save(fig, 17)
+def half_filled(run) -> dict[str, np.ndarray]:
+    """Results for the potential -u/2."""
+    results = run.load_arrays()
+    return {name: values[results["mu"] == -run.config.u / 2][0] for name, values in results.items()}
 
 
-def trapped_thermal(a, comp):
-    fig, axes = plt.subplots(1, 2, figsize=(8.7, 3.75), sharey=True)
-    t = comp[comp.figure == 18].drop_duplicates(["u", "V_t"])
-    for ax, k, title in zip(
-        axes,
-        ("P_fig18", "P_fig18_nominal"),
-        ("Unit density at the centre", "Fixed potential"),
-        strict=True,
-    ):
-        for j, vt in enumerate(VT):
-            c = gp.PALETTE[j]
-            z = t[t.V_t == vt]
-            ax.plot(a["us_fig18"], a[k][j], color=c)
-            markers(ax, z.u, z.published, c)
-        ax.set(title=title, xlabel=U, xticks=[-10, -5, 0, 5, 10])
-    axes[0].set_ylabel("Pairing per particle")
-    key(fig, groups(VT, letter="V_t") + [symbol()])
-    save(fig, 18)
-
-    weights = pd.read_csv(OUT / "1005_5284_directions.csv").set_index("u").weight
-    fig, axes = plt.subplots(2, 2, figsize=(8.65, 5.65), sharey=True, sharex=True)
-    for i, u in enumerate(a["us_fig19"]):
-        t = comp[(comp.figure == 19) & (comp.u == u)].drop_duplicates(["V_t", "x"])
-        for j, field in enumerate(("P_fig19_nominal", "P_fig19_half_curvature")):
-            ax = axes[i, j]
-            for k, vt in enumerate(VT):
-                z = t[t.V_t == vt]
-                c = gp.PALETTE[k]
-                p = a[field][i, k]
-                if vt == 0 and j:
-                    p = a["P_fig19_nominal"][i, 0] * weights[u]
-                ax.plot(a["betas_fig19"], p, color=c)
-                markers(ax, z.x, z.published, c, every=9)
-            ax.set(xlim=(-0.02, 2.03), xticks=[0, 0.5, 1, 1.5, 2])
-        axes[i, 0].set_ylabel(f"$u={u:g}t$" + "\nPairing per particle")
-    axes[0, 0].set_title("Listed curvature")
-    axes[0, 1].set_title("Half curvature and axis from Fig. 18")
-    for ax in axes[1]:
-        ax.set_xlabel(BETA)
-    key(fig, groups(VT, letter="V_t") + [symbol()])
-    save(fig, 19)
-
-    pts = pd.read_csv(OUT / "published_1005_5284_fig20.csv")
-    ratios = pd.read_csv(OUT / "1005_5284_fig20_momenta.csv")
-    summary = pd.read_csv(OUT / "1005_5284_fig20_comparison.csv")
-    fig, axes = plt.subplots(3, 4, figsize=(10.5, 6.95), height_ratios=(1, 1, 0.6))
-    g = np.arange(1, 11)
-    for i, vt in enumerate(VT):
-        panel = pts[pts.V_t == vt]
-        ratios_i = ratios[(ratios.condition == "half_curvature") & (ratios.V_t == vt)]
-        weighted = ratios_i.pivot(index="ky", columns="kx", values="projected")
-        for j, field in enumerate((a["phi2_fig20_nominal"][i].T, weighted.to_numpy())):
-            ax = axes[j, i]
-            mesh = ax.contourf(
-                g, g, field / field.max(), levels=np.linspace(0, 1, 11), cmap="viridis"
-            )
-            ax.scatter(
-                panel.kx,
-                panel.ky,
-                marker="o",
-                s=5,
-                linewidths=0.36,
-                edgecolors=INK,
-                facecolors="white",
-            )
-            ax.set_aspect("equal")
-            ax.set(
-                xticks=(1, 3, 6, 9),
-                yticks=(1, 3, 6, 9),
-                xlim=(1, 10),
-                ylim=(1, 10),
-            )
-            ax.tick_params(labelleft=i == 0, labelbottom=j == 1)
-            if j == 0:
-                ax.set_title(f"$V_t/t={vt:g}$")
-            else:
-                ax.set_xlabel("Momentum index $i$")
-        ax = axes[2, i]
-        ax.axhline(0, color=GRAY, lw=0.7)
-        for field, mode, color, marker in (
-            ("phi2", "fixed_mu", BLUE, "o"),
-            ("weighted", "half_curvature", RUST, "x"),
-        ):
-            s = summary[
-                (summary.V_t == vt)
-                & (summary.quantity == field)
-                & (summary.condition == mode)
-            ]
-            width = 100 * (s.upper - s.lower) / s.peak
-            ax.plot(s.level, width, color=color, marker=marker, ms=4, mfc="white", lw=1)
-        ax.set(
-            ylim=(-2, 2.1),
-            yticks=(-2, 0, 2),
-            xticks=np.arange(1, s.level.max() + 1, 2),
-            xlabel="Contour index",
-        )
-        ax.tick_params(labelleft=i == 0)
-    axes[0, 0].set_ylabel("Marginal\nMomentum index $j$")
-    axes[1, 0].set_ylabel("Projection\nMomentum index $j$")
-    axes[2, 0].set_ylabel("Overlap (% of peak)")
-    fig.colorbar(
-        mesh, ax=axes, label="Intensity relative to the panel maximum", shrink=0.7
-    )
-    key(
-        fig,
-        [
-            symbol("Published vertices"),
-            Line2D(
-                [], [], color=BLUE, marker="o", mfc="white", label=r"Marginal, $V_t$"
-            ),
-            Line2D(
-                [], [], color=RUST, marker="x", label=r"Weighted projection, $V_t/2$"
-            ),
-        ],
-    )
-    save(fig, 20)
+def fig16(runs) -> pd.DataFrame:
+    x, y = np.indices(SHAPE).reshape(2, -1) + 1
+    tables = [{"V_t": run.config.V_t, "h": x, "v": y, "density": half_filled(run)["density"]} for run in runs]
+    return pd.concat([pd.DataFrame(table) for table in tables])
 
 
-def time_evolution(a):
-    rows = pd.read_csv(OUT / "1005_5284_ramp_comparison.csv")
-    v = rows[rows.figure == 21]
-    fig, axes = plt.subplots(2, 2, figsize=(8.9, 6.1))
-    for j, prefix in enumerate(("", "rate_")):
-        ax = axes[0, j]
-        for t, c in zip((1, 10, 100), (RUST, TEAL, BLUE), strict=True):
-            ax.plot(a[f"{prefix}r21_u_{t}"], a[f"{prefix}r21_E_{t}"], color=c)
-            r = v[(v.direction == "main") & (v.T_f == t)]
-            markers(ax, r.x, r.published, c, every=5)
-        ax.plot(a["r21_u_ref"], a["r21_E_ref"], color=GRAY, ls=":")
-        r = v[v.direction == "ground"]
-        markers(ax, r.x, r.published, INK, "s")
-        ax.set(
-            xlim=(-7.14, 7.14),
-            ylim=(-236, -80),
-            ylabel=ENERGY,
-            xlabel=U,
-            title=("Stated ramp from $-7t$", "Inferred ramp from $-10t$")[j],
-        )
-    for j, direction in enumerate(("fwd", "rev")):
-        ax = axes[1, j]
-        for t, c in ((100, BLUE), (250, GOLD)):
-            for prefix, ls in (("", "--"), ("rate_", "-")):
-                tag = f"{prefix}r22_{direction}"
-                ax.plot(a[f"{tag}_u_{t}"], a[f"{tag}_E_{t}"], ls=ls, color=c)
-            r = v[(v.direction == direction) & (v.T_f == t)]
-            markers(ax, r.x, r.published, c, every=4)
-        r = v[v.direction == ("ground_a", "ground_b")[j]]
-        markers(ax, r.x, r.published, INK, "s")
-        ax.set(
-            xlim=(-2.04, 2.04),
-            xlabel=U,
-            ylabel=ENERGY,
-            title=(
-                "Inset a, increasing interaction",
-                "Inset b, decreasing interaction",
-            )[j],
-        )
-    key(
-        fig,
-        groups((1, 10, 100, 250), letter="T_f", colors=(RUST, TEAL, BLUE, GOLD))
-        + [
-            line(GRAY, "Inset, stated rate", "--"),
-            line(INK, "Inset, inferred rate"),
-            symbol("Published evolution"),
-            symbol("Published ground state", shape="s"),
-        ],
-        ncol=4,
-    )
-    save(fig, 21)
+def fig17(runs) -> pd.DataFrame:
+    """Pairing per particle, with the weights of Fig. 18 for the uniform system at half filling.
 
-    fig, axes = plt.subplots(1, 2, figsize=(8.7, 3.8))
-    for t, c in ((100, BLUE), (250, GOLD)):
-        for direction in ("fwd", "rev"):
-            r = rows[
-                (rows.figure == 22) & (rows.direction == direction) & (rows.T_f == t)
-            ]
-            tag = f"r22_{direction}"
-            k = float(a["weight18"]) if direction == "fwd" else 1.0
-            axes[0].plot(a[f"{tag}_u_{t}"], a[f"{tag}_P_{t}"], color=c)
-            if direction == "fwd":
-                axes[1].plot(a[f"{tag}_u_{t}"], k * a[f"{tag}_P_{t}"], color=c, ls="--")
-                v = a[f"rate_{tag}_P_{t}"]
-                dy = float(a["error18"])
-                axes[1].fill_between(
-                    a[f"rate_{tag}_u_{t}"],
-                    (k - dy) * v,
-                    (k + dy) * v,
-                    color=c,
-                    alpha=0.16,
-                    lw=0,
-                )
-                axes[1].plot(
-                    a[f"rate_{tag}_u_{t}"], k * a[f"rate_{tag}_P_{t}"], color=c
-                )
-            markers(axes[0], r.x, r.published, c, every=4)
-            if direction == "fwd":
-                markers(axes[1], r.x, r.published, c, every=4)
-    for ax in axes:
-        ax.set(xlabel=U, ylabel="Pairing per site", xlim=(-2.04, 2.04))
-    axes[0].set_title("Uniform start, both directions")
-    axes[1].set_title("Direction from Fig. 18")
-    key(
-        fig,
-        [
-            line(BLUE, "$T_f=100$"),
-            line(GOLD, "$T_f=250$"),
-            line(GRAY, "Rotated, stated rate", "--"),
-            line(INK, "Rotated, inferred rate"),
-            symbol(),
-        ],
-    )
-    save(fig, 22)
-
-    for number, observable, label in (
-        (23, "E", r"$(E-\mathrm{tr}(H)/\dim\mathcal{H})/t$"),
-        (24, "P", "Pairing per particle"),
-    ):
-        fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.5), sharey=True)
-        for ax, t in zip(axes, (100, 200), strict=True):
-            for d, c, ls, m in (("inc", BLUE, "-", "o"), ("dec", RUST, "--", "s")):
-                ax.plot(
-                    a[f"trap_Vt_{d}_{t}"],
-                    a[f"trap_{observable}_{d}_{t}"],
-                    color=c,
-                    ls=ls,
-                )
-                r = rows[
-                    (rows.figure == number) & (rows.direction == d) & (rows.T_f == t)
-                ]
-                markers(ax, r.x, r.published, c, m, every=5)
-            ax.set(title=f"$T_f={t}$", xlabel=TRAP, xticks=[0.1, 0.15, 0.2, 0.25])
-        axes[0].set_ylabel(label)
-        key(
-            fig,
-            [
-                line(BLUE, "Increasing"),
-                line(RUST, "Decreasing", "--"),
-                symbol("Published, increasing", BLUE),
-                symbol("Published, decreasing", RUST, "s"),
-            ],
-        )
-        save(fig, number)
+    It is set to zero for fewer than two particles, as in the published map.
+    """
+    free = [(0, mu, 2 * SITES * equilibrium.uniform_bcs(levels(), 0.0, mu).density.item(), 0.0) for mu in POTENTIALS]
+    uniform = fig6().assign(pairing=lambda table: SITES * table["pairing"])[["u", "mu", "particles", "pairing"]]
+    tables = [pd.concat([uniform, pd.DataFrame(free, columns=uniform.columns)]).assign(V_t=0.0)]
+    for (V_t, u), run in runs.items():
+        results = run.load_arrays()
+        columns = {"mu": results["mu"], "particles": results["density"].sum(axis=1), "pairing": results["pairing"]}
+        tables.append(pd.DataFrame({"u": u} | columns).assign(V_t=V_t))
+    table = pd.concat(tables).query("mu >= 0")[["V_t", "u", "mu", "particles", "pairing"]]
+    per_particle = table["pairing"] / table["particles"].clip(lower=2)
+    return table.assign(pairing=per_particle.where(table["particles"] >= 2, 0))
 
 
-def plot_all_figures():
-    data = {}
-    for key in (
-        "stage1_homogeneous",
-        "stage2_trap_maps",
-        "stage3_trapped",
-        "stage4_ramps",
-        "fig10_spin_axis",
-    ):
-        data[key] = kd.load(DATA / (key + ".nc"))
-    comp = pd.read_csv(OUT / "1005_5284_equilibrium_comparison.csv")
-    with gp.style():
-        uniform_ground(data["stage1_homogeneous"], comp)
-        projector_controls(data["stage1_homogeneous"])
-        spin_correlations(data["stage1_homogeneous"] | data["fig10_spin_axis"], comp)
-        magnetism(comp)
-        trap_fields(data["stage2_trap_maps"], data["stage3_trapped"])
-        trapped_thermal(data["stage3_trapped"], comp)
-        time_evolution(data["stage4_ramps"])
+def fig18(runs) -> pd.DataFrame:
+    """Pairing per particle at mu = -u/2. For V_t = 0 it is the largest one, without a staggered density.
+
+    There is no pairing in the ground states for a repulsion, see Theorem 2.11 of Bach, Lieb and Solovej.
+    """
+    rows = [(0.0, u, equilibrium.half_filled_bcs(levels(), -u).pairing.item()) for u in range(-10, 1)]
+    for (V_t, u), run in runs.items():
+        state = half_filled(run)
+        rows.append((V_t, u, state["pairing"] / state["density"].sum()))
+    rows += [(V_t, u, 0.0) for V_t, u in product(TRAPS, range(1, 11))]
+    return pd.DataFrame(rows, columns=["V_t", "u", "pairing"])
 
 
-def main(opts: Options):
-    if not opts.plot_only:
-        for stage in (uniform, trap_scan, trap_thermal, ramps):
-            stage.main(stage.Options(root=opts.root / stage.Options().root.name))
-        compare_equilibrium.compare()
-        compare_maps.compare()
-    plot_all_figures()
+def fig19(runs) -> pd.DataFrame:
+    """Pairing per particle at half filling for half of the curvature that the labels `V_t` of the curves state.
+
+    The uniform system has the weights of Fig. 18.
+    """
+    beta, weights, rows = np.arange(1, 201) / 100, paired_weights(), []
+    for u in (-10.0, -5.0):
+        uniform = jax.vmap(equilibrium.half_filled_bcs, (None, None, 0))(levels(), -u, beta).pairing
+        curves = {0.0: (weights[u] * uniform, uniform)}
+        for V_t in TRAPS[1:]:
+            results = [runs[u, curvature].load_arrays() for curvature in (V_t / 2, V_t)]
+            curves[V_t] = [(result["pairing"] / result["density"].sum(axis=1))[::-1] for result in results]
+        for V_t, (pairing, stated) in curves.items():
+            rows.append(pd.DataFrame({"u": u, "V_t": V_t, "beta": beta, "pairing": pairing, "stated": stated}))
+    return pd.concat(rows)
+
+
+def fig20(runs) -> pd.DataFrame:
+    """Intensity of the pair function for the momenta 2 pi (kx - 6) / 10 and 2 pi (ky - 6) / 10 for u = -6.
+
+    The curvature is half of the one that the labels `V_t` of the panels state, as in Fig. 19.
+    """
+    n, f, _ = bcs_occupations(levels(), equilibrium.half_filled_bcs(levels(), 6.0).gap, jnp.inf)
+    uniform = {"holes": np.asarray(1 - n), "pairs": np.asarray(f)}
+    x, y = np.indices(SHAPE).reshape(2, -1) + 1
+    rows = []
+    for V_t in TRAPS:
+        table = {"V_t": V_t, "kx": x, "ky": y}
+        states = [half_filled(run) for run in runs[V_t]] if V_t else [uniform, uniform]
+        for name, state in zip(("intensity", "stated"), states, strict=True):
+            ratio = (state["pairs"] / state["holes"]).reshape(SHAPE)
+            table[name] = np.fft.fftshift(ratio**2).ravel()
+        rows.append(pd.DataFrame(table))
+    return pd.concat(rows)
+
+
+# ---------------------------------------------------------------------------
+# Ramps
+# ---------------------------------------------------------------------------
+
+
+def uniform_ramp(first: float, rate: float) -> pd.DataFrame:
+    """Energy and pairing while the interaction changes from `first` to -`first` with a constant rate."""
+    u = np.linspace(first, -first, round(80 * abs(first)) + 1)
+    substeps = int(np.ceil(0.025 / rate / 0.005))
+    ramp = half_filled_ramp(levels(), jnp.asarray(u), 2 * abs(first) / rate, substeps=substeps)
+    assert ramp.length_error.max() < 1e-6
+    return pd.DataFrame({"u": u.round(3), "energy": ramp.energy, "pairing": ramp.pairing})
+
+
+def fig21() -> pd.DataFrame:
+    """Energies during ramps, and of the ground states (`T_f` = inf).
+
+    The rate is that of a ramp from -10 to 10 in the time T_f in all panels, and the ramps of the main panel also start
+    at u = -10. `stated` belongs to ramps from -7 to 7, from -2 to 2 and from 2 to -2 in the time T_f.
+    """
+    rows = []
+    for panel, first, times in (("main", -7.0, (1, 10, 100)), ("a", -2.0, (100, 250)), ("b", 2.0, (100, 250))):
+        for T_f in times:
+            table = uniform_ramp(-10.0 if panel == "main" else first, 20 / T_f)[["u", "energy"]]
+            stated = uniform_ramp(first, 2 * abs(first) / T_f)[["u", "energy"]].rename(columns={"energy": "stated"})
+            rows.append(table.merge(stated, on="u").assign(panel=panel, T_f=T_f))
+    u = np.arange(-7, 8)
+    ground = [equilibrium.half_filled_bcs(levels(), abs(x)).energy.item() - SITES * abs(x) / 4 for x in u]
+    rows.append(pd.DataFrame({"u": u, "energy": ground, "stated": ground, "panel": "all", "T_f": np.inf}))
+    return pd.concat(rows)[["panel", "T_f", "u", "energy", "stated"]]
+
+
+def fig22() -> pd.DataFrame:
+    """Pairing in the ramps of the insets, for the pairing of the published curves at the start and for pure pairing."""
+    first_point = published_ramps(22).query("direction == 'fwd' and x == -2")["published"].mean()
+    weight, rows = first_point / equilibrium.half_filled_bcs(levels(), 2.0).pairing.item(), []
+    for first, T_f in product((-2.0, 2.0), (100, 250)):
+        table = uniform_ramp(first, 20 / T_f)
+        stated = uniform_ramp(first, 4 / T_f)["pairing"]
+        curves = {"u": table["u"], "pairing": weight * table["pairing"], "stated": stated}
+        rows.append(pd.DataFrame({"T_f": T_f, "start": first} | curves))
+    return pd.concat(rows)
+
+
+def fig23_24(runs) -> pd.DataFrame:
+    """Energy without the trace of the Hamiltonian, and pairing per particle, while V_t grows and falls."""
+    tables = []
+    for run in runs:
+        ramp = run.load_arrays()
+        trace = SITES * (3 - 6 / 4) + harmonic_trap(SHAPE).sum().item() * ramp["V_t"]
+        table = pd.DataFrame({"T_f": run.config.T_f, "V_t": ramp["V_t"], "energy": ramp["energy"] - trace})
+        table["direction"] = np.where(np.arange(801) <= 400, "increase", "decrease")
+        table["pairing"] = ramp["pairing"]
+        tables.append(table)
+    return pd.concat(tables)
+
+
+# ---------------------------------------------------------------------------
+# Comparison with the published figures
+# ---------------------------------------------------------------------------
+
+
+def on_curves(points: pd.DataFrame, table: pd.DataFrame, keys: list[str], x: str, column: str) -> int:
+    """Number of published points that lie on calculated curves within the reading errors `dx` and `dy`."""
+    met = 0
+    for key, group in points.groupby(keys) if keys else [(None, points)]:
+        curve = (table.groupby(keys).get_group(key) if keys else table).sort_values(x)
+        values = np.interp(group["x"].values + np.outer([-1, 0, 1], group["dx"]), curve[x], curve[column])
+        above = values.max(axis=0) >= group["published"] - group["dy"]
+        met += int((above & (values.min(axis=0) <= group["published"] + group["dy"])).sum())
+    return met
+
+
+def in_classes(points: pd.DataFrame, table: pd.DataFrame, keys: list[str], column: str) -> int:
+    """Number of published points whose range from `lower` to `upper` contains the calculated value.
+
+    A value on the border of two ranges, such as one particle for each site, belongs to both.
+    """
+    both = points.merge(table, on=keys, validate="many_to_one")
+    assert len(both) == len(points)
+    return int(both[column].between(both["lower"] - 1e-6, both["upper"] + 1e-6).sum())
+
+
+def at_vertices(points: pd.DataFrame, values: pd.DataFrame) -> np.ndarray:
+    """Smallest and largest value of a map within the reading errors of vertices of contour lines.
+
+    The columns of `values` belong to `x` and its rows to `y`. The vertices lie on the lines of this grid.
+    """
+    interpolate = RegularGridInterpolator((values.columns, values.index), values.values.T)
+    places = {}
+    for name, axis in (("x", values.columns.values), ("y", values.index.values)):
+        places[name] = (points[name].values + np.outer([-1, 0, 1], points["d" + name])).clip(axis[0], axis[-1])
+        places["line " + name] = axis[abs(points[name].values[:, None] - axis).argmin(axis=1)]
+    found = []
+    for name, other in (("x", "y"), ("y", "x")):
+        line = places["line " + name]
+        along = {name: np.broadcast_to(line, places[other].shape), other: places[other]}
+        near = abs(line - points[name].values) <= points["d" + name].values
+        found.append(np.where(near, interpolate((along["x"], along["y"])), np.nan))
+    return np.array([np.nanmin(found, axis=(0, 1)), np.nanmax(found, axis=(0, 1))])
+
+
+def agreement() -> pd.DataFrame:
+    """Numbers of readings in the published figures that agree with the figures here and with the stated settings."""
+    tables = {file.stem: read_data(file) for file in DATA.glob("fig*.csv")}
+    rows = []
+
+    def add(figure, quantity, points, count, agree, stated=None):
+        counts = [count(points, column) if column else None for column in (agree, stated)]
+        rows.append((figure, quantity, len(points), *counts))
+
+    def curves(figure, quantity, points, keys, x, agree, stated=None, name=None):
+        table = tables[name or f"fig{figure}"]
+        add(figure, quantity, points, lambda p, column: on_curves(p, table, keys, x, column), agree, stated)
+
+    def classes(figure, quantity, points, keys, agree, stated=None, name=None):
+        table = tables[name or f"fig{figure}"]
+        add(figure, quantity, points, lambda p, column: in_classes(p, table, keys, column), agree, stated)
+
+    def map_points(figure):
+        return pd.read_csv(HERE / f"published_1005_5284_fig{figure}.csv")
+
+    curves(2, "energy", published(2), [], "u", "exact")
+    curves(3, "energy", published(3), ["u"], "mu", "exact", "stated")
+    curves(4, "free energy", published(4), ["u"], "beta", "exact", "stated")
+    curves(5, "pairing", published(5, "P"), ["u"], "beta", "iterated", "stated")
+    classes(6, "pairing", map_points(6), ["u", "mu"], "pairing", "stated")
+    curves(7, "relative error", published(7).query("x < 10"), ["L"], "u", "error")
+    curves(8, "occupation", published(8), ["u"], "point", "n")
+    curves(9, "local moment", published(9, "C0"), [], "u", "moment")
+    for figure, name, error in ((10, "C", 0.0013), (11, "S", 0.051)):
+        points = magnetic_points().query("quantity == @name")
+        points = points.assign(lower=points["value"] - error, upper=points["value"] + error)
+        table = tables["fig10_11"].drop_duplicates(["u", "x", "y"])
+        add(figure, name, points, lambda p, column, table=table: in_classes(p, table, ["u", "x", "y"], column), name)
+    curves(12, "density", published(12), [], "x", "mean")
+    points = map_points(13).rename(columns={"d": "site"})
+    points = points.assign(lower=points["published"] - points["dy"], upper=points["published"] + points["dy"])
+    classes(13, "correlation", points, ["site", "beta"], "A", "stated")
+    # The last point of every curve of A determines the projection of the Néel axis.
+    curves(14, "A", published(14, "A").query("x < 0.4"), ["u"], "beta", "A", "A_stated")
+    curves(14, "O_M", published(14, "O_M"), ["u"], "beta", "O_M", "O_M_stated")
+    points = map_points(15).rename(columns={"u_left": "u", "mu_low": "mu"})
+    classes(15, "density, u < 0", points.query("u < 0"), ["V_t", "u", "mu"], "density")
+    classes(15, "density, u >= 0", points.query("u >= 0"), ["V_t", "u", "mu"], "density")
+    points = map_points(16)
+    points = points.assign(lower=points["published"] - points["dy"], upper=points["published"] + points["dy"])
+    classes(16, "density", points, ["V_t", "h", "v"], "density")
+    printed = map_points(17)
+    exchanged = printed.assign(u=-2 * printed["mu"], mu=-printed["u"] / 2)
+    keys = ["V_t", "u", "mu"]
+    counts = [in_classes(points, tables["fig17"], keys, "pairing") for points in (exchanged, printed)]
+    rows.append((17, "pairing", len(printed), *counts))
+    rows.append((17, "particles", *particle_lines(tables["fig17"], map_points("17_particles"))))
+    points = published(18, "P")
+    curves(18, "pairing, u < 0, trap", points.query("V_t > 0 and u < 0"), ["V_t"], "u", "pairing")
+    curves(18, "pairing, u >= 0", points.query("u >= 0"), ["V_t"], "u", "pairing")
+    curves(19, "pairing", published(19), ["u", "V_t"], "beta", "pairing", "stated")
+    rows.append((20, "contour lines", *pair_lines(tables["fig20"], map_points(20))))
+    panels = {"fwd": "a", "rev": "b", "main": "main"}
+    points = published_ramps(21).assign(panel=lambda table: table["direction"].map(panels).fillna("all"))
+    points = points.fillna({"T_f": np.inf})
+    curves(21, "energy, ground states", points.query("panel == 'all'"), ["panel", "T_f"], "u", "energy")
+    curves(21, "energy, ramps", points.query("panel != 'all'"), ["panel", "T_f"], "u", "energy", "stated")
+    points = published_ramps(22).assign(start=lambda table: table["direction"].map({"fwd": -2.0, "rev": 2.0}))
+    # The first points of the ramps from u = -2 determine the pairing at the start.
+    curves(22, "pairing", points.query("start != x or x > 0"), ["start", "T_f"], "u", "pairing", "stated")
+    for figure, name in ((23, "energy"), (24, "pairing")):
+        points = published_ramps(figure).replace({"direction": {"inc": "increase", "dec": "decrease"}})
+        curves(figure, name, points, ["direction", "T_f"], "V_t", name, name="fig23_24")
+    return pd.DataFrame(rows, columns=["figure", "quantity", "readings", "agree", "stated"]).astype({"stated": "Int64"})
+
+
+def particle_lines(table: pd.DataFrame, points: pd.DataFrame) -> tuple[int, int, int]:
+    """Vertices of the lines of constant particle number in Fig. 17: all, and those on our lines with the axes
+    exchanged and with the printed axes.
+    """
+    points = points.rename(columns={"u": "x", "mu": "y", "du": "dx", "dmu": "dy"})
+    exchanged = {"x": -2 * table["mu"], "y": -table["u"] / 2}
+    printed = {"x": table["u"], "y": table["mu"]}
+    counts = []
+    for axes in (exchanged, printed):
+        agree = 0
+        for V_t, group in points.groupby("V_t"):
+            values = table.assign(**axes).query("V_t == @V_t").pivot(index="y", columns="x", values="particles")
+            low, high = at_vertices(group, values)
+            agree += ((low <= group["N"] + 1e-6) & (high >= group["N"] - 1e-6)).sum()
+        counts.append(agree)
+    return len(points), *counts
+
+
+def pair_lines(table: pd.DataFrame, points: pd.DataFrame) -> tuple[int, int, int]:
+    """Contour lines in Fig. 20: all, and those along which our intensities can be constant for both curvatures."""
+    points = points.rename(columns={"kx": "x", "ky": "y"})
+    counts = {"intensity": 0, "stated": 0}
+    lines = points.groupby(["V_t", "level"])
+    for (V_t, _), group in lines:
+        for name in counts:
+            values = table.query("V_t == @V_t").pivot(index="ky", columns="kx", values=name)
+            low, high = at_vertices(group, values)
+            counts[name] += int(low.max() <= high.min())
+    return lines.ngroups, *counts.values()
+
+
+TABLES = {5: ("fig5", "table1"), 10: ("fig10_11",), 11: ("fig10_11",), 23: ("fig23_24",), 24: ("fig23_24",)}
+FIGURES = {
+    f"fig{n}": (getattr(figures, f"draw_fig{n}"), *(f"{table}.csv" for table in TABLES.get(n, (f"fig{n}",))))
+    for n in range(2, 25)
+}
+
+
+def main(options: SweepOptions) -> None:
+    uniform = (fig2, fig3, fig4, fig5, table1, fig6, fig7, fig8, fig9, fig10_11, fig13, fig14, fig21, fig22)
+    trapped = {
+        "determinants.csv": (REPULSIVE, determinants),
+        "fig12.csv": (REPULSIVE[0.0, 6], fig12),
+        "fig15.csv": ({"attractive": ATTRACTIVE, "repulsive": REPULSIVE}, fig15),
+        "fig16.csv": ([WEAK, *(ATTRACTIVE[V_t, -5] for V_t in TRAPS[1:])], fig16),
+        "fig17.csv": (ATTRACTIVE, fig17),
+        "fig18.csv": (ATTRACTIVE, fig18),
+        "fig19.csv": (THERMAL, fig19),
+        "fig20.csv": ({V_t: (HALVED[V_t], ATTRACTIVE[V_t, -6]) for V_t in TRAPS[1:]}, fig20),
+        "fig23_24.csv": (RAMPS, fig23_24),
+    }
+    files = {f"{content.__name__}.csv": (None, content) for content in uniform} | trapped
+    files["agreement.csv"] = (None, agreement)
+    pictures = str(HERE / "figs_1005" / "repro_1005_{}.pdf")
+    make_files(files, DATA, options, plot=partial(draw_figures, FIGURES, DATA, pictures))
 
 
 if __name__ == "__main__":
-    run_cli(Options, main)
+    run_cli(SweepOptions, main)

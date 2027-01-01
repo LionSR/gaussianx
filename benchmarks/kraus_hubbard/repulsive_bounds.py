@@ -27,11 +27,9 @@ from gaussianx.experiment import (
 from gaussianx.models import hubbard_equilibrium as eq
 
 if __package__:
-    from . import kraus_data as kd
-    from .trap_bounds import OUT, matrix
+    from .trap_bounds import OUT, archive, matrix
 else:
-    import kraus_data as kd
-    from trap_bounds import OUT, matrix
+    from trap_bounds import OUT, archive, matrix
 
 
 class Normal(Config):
@@ -193,10 +191,12 @@ def collect(results, folder=OUT):
         row.update(sectors[row["u"], row["trap"]])
     columns = list(dict.fromkeys(k for row in rows for k in row))
     write_rows(folder / "1005_5284_repulsive_bounds.csv", rows, columns=columns)
-    kd.normal_trials(
+    archive(
         folder / "data_1005/fig18_normal.nc",
         rows,
-        np.stack([r.load_arrays()["density"] for r in results]),
+        {"density": np.stack([r.load_arrays()["density"] for r in results])},
+        "Fig. 18. Final normal iterates. Convergence flags and potentials "
+        "are indexed by run in 1005_5284_repulsive_bounds.csv.",
     )
 
 
