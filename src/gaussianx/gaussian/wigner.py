@@ -173,6 +173,19 @@ def _whiten(S: Array, *vectors: Array) -> tuple[Array, ...]:
     return jnp.sum(jnp.log(det)), *(_apply(W, x) for x in vectors)
 
 
+def _quadratic_form(S: Array, x: Array) -> tuple[Array, Array]:
+    r"""Return $\ln\det\Sigma$ and $\mathbf{x}^{\mathsf{T}}\Sigma^{-1}\mathbf{x}$ of one covariance.
+
+    It is dense `(k, k)` or has the blocks `(M, 2, 2)` of the modes.
+    """
+    if S.ndim == 2:
+        logdet, y = _whiten(S, x)
+        return logdet, y @ y
+    a, b, d, det = _block_entries(S)
+    q, p = x[::2], x[1::2]
+    return jnp.sum(jnp.log(det)), jnp.sum((d * q * q - 2.0 * b * q * p + a * p * p) / det)
+
+
 def _inverse(S: Array) -> Array:
     """Inverse of one covariance, dense `(k, k)` or in blocks `(M, 2, 2)`."""
     if S.ndim == 2:
@@ -294,8 +307,19 @@ def wigner_observables(
 
 def peak_beta_shift(beta: Array, S: Array) -> Array:
     r"""Return $-\tfrac{1}{2}\boldsymbol{\beta}^{\mathsf{T}}\Sigma^{-1}\boldsymbol{\beta} \le 0$, the logarithm that relates trace weights to peak-normalized weights."""
-    _, y = _whiten(S, beta)
-    return -0.5 * (y @ y)
+    return -0.5 * _quadratic_form(S, beta)[1]
+
+
+def log_overlap(mu_a: Array, S_a: Array, mu_b: Array, S_b: Array, *, peak_normalized: bool = False) -> Array:
+    r"""Logarithm of the Hilbert–Schmidt product of two components, a complex number.
+
+    The arguments are those of `pair_overlap`. For covariances with one block per mode it is the sum of the logarithms
+    for the single modes.
+    """
+    exponent = -0.5 * sum(_quadratic_form(S_a + S_b, mu_b - mu_a))
+    if peak_normalized:
+        exponent = exponent + peak_beta_shift(mu_a.imag, S_a) + peak_beta_shift(mu_b.imag, S_b)
+    return exponent
 
 
 def pair_overlap(
@@ -319,12 +343,9 @@ def pair_overlap(
     \tfrac{1}{2}\boldsymbol{\beta}_b^{\mathsf{T}}\Sigma_b^{-1}\boldsymbol{\beta}_b)$ inside the log-exponent
     so the real part of the exponent is globally $\le 0$ for all complex centers $\boldsymbol{\mu}$.
     """
-    logdet, y = _whiten(S_a + S_b, mu_b - mu_a)
-    exponent = -0.5 * (logdet + y @ y)
+    exponent = log_overlap(mu_a, S_a, mu_b, S_b, peak_normalized=peak_normalized)
     if not hilbert_schmidt:
         exponent = exponent - 0.5 * len(mu_a) * math.log(2.0 * math.pi)
-    if peak_normalized:
-        exponent = exponent + peak_beta_shift(mu_a.imag, S_a) + peak_beta_shift(mu_b.imag, S_b)
     return jnp.exp(exponent)
 
 
@@ -1036,6 +1057,7 @@ __all__ = [
     "liouvillian_pair",
     "liouvillian_pair_holomorphic_block",
     "liouvillian_pair_holomorphic_dense",
+    "log_overlap",
     "loss_channel",
     "pair_overlap",
     "pair_overlap_block",
