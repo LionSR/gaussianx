@@ -349,7 +349,8 @@ def build_quspin_basis(
     N = op.n_sites
     symmetries = _symmetry_blocks(N, kblock=kblock, pblock=pblock, zblock=zblock, blocks=blocks)
     if op.kind == "spin":
-        spin = str(Fraction(op.spin))  # '1/2', '1', '3/2', ...
+        levels = len(local_spin_matrices(op.spin, pauli=op.pauli)[0])  # an error unless 2S is an integer
+        spin = str(Fraction(levels - 1, 2))  # '1/2', '1', '3/2', ...
         up = None if Nup is None else int(Nup)
         return qs_basis.spin_basis_general(N, Nup=up, S=spin, pauli=op.pauli, **symmetries)
     if not op.spinful:

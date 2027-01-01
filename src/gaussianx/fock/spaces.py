@@ -402,12 +402,16 @@ class FermionFock:
             f"Fock vacuum is not contained in particle sector n_particles={self.n_particles!r}."
         )
 
-    @property
+    @cached_property
     def states(self) -> np.ndarray:
-        """Indices of the basis states in the full space `FermionFock(n_modes)`, of shape `(dim,)`."""
+        """Indices of the basis states in the full space `FermionFock(n_modes)`, of shape `(dim,)`.
+
+        With more than 63 modes they are Python integers.
+        """
         if self.is_full:
             return np.arange(self.dim)
-        powers = 1 << np.arange(self.n_modes)[::-1]
+        dtype = np.int64 if self.n_modes < 64 else object
+        powers = np.array([1 << m for m in reversed(range(self.n_modes))], dtype=dtype)
         if isinstance(self.n_particles, int):
             return powers[fock_slater.sector_indices(self.n_modes, self.n_particles)].sum(axis=1)
         n, (n_dn, n_up) = self.n_sites, self.n_particles

@@ -650,18 +650,19 @@ def test_lifted_projected_states_have_the_exact_norm():
         np.testing.assert_allclose(jnp.vdot(psi_tr, psi_tr), proj_tr.norm_squared(), atol=1e-12)
 
 
-def test_lifted_exact_ket_has_one_energy_in_every_space():
+@pytest.mark.parametrize("sites", [2, 40])  # the index of a state of 80 modes does not fit into 64 bits
+def test_lifted_exact_ket_has_one_energy_in_every_space(sites):
     with jax.enable_x64():
         rng = np.random.default_rng(404)
-        ss = SpinSectorSpace.create(2, 1, 1)
-        psi_raw = jnp.asarray(rng.normal(size=(2, 2)) + 1j * rng.normal(size=(2, 2)))
-        eket = ExactKet(psi_raw, ss).retract()
-        H_hub = Hubbard(jnp.array([[0.0, -1.0], [-1.0, 0.0]]), 2.3)
+        ss = SpinSectorSpace.create(sites, 1, 1)
+        psi = rng.normal(size=(sites, sites)) + 1j * rng.normal(size=(sites, sites))
+        ket = ExactKet(jnp.asarray(psi), ss).retract()
+        H = Hubbard(-jnp.eye(sites, k=1) - jnp.eye(sites, k=-1), 2.3)
+        spaces = [ss, fock.FermionFock(2 * sites, 2)] + [fock.FermionFock(4)] * (sites == 2)
         energies = [
-            fock.expect(fock.compile_operator(H_hub, space), fock.state_vector(eket, space))
-            for space in (ss, fock.FermionFock(4, 2), fock.FermionFock(4))
+            fock.expect(fock.compile_operator(H, space, mode="matvec"), fock.state_vector(ket, space)) for space in spaces
         ]
-        np.testing.assert_allclose(energies[1:], energies[:1] * 2, atol=1e-13)
+        np.testing.assert_allclose(energies[1:], energies[0], atol=1e-13)
 
 
 def test_lift_compact_group_and_composite_states():
@@ -972,6 +973,8 @@ def test_fermionic_partial_trace_of_separated_modes():
         np.testing.assert_allclose(
             fock.expect(c2[0] @ c2[1], rho_A), fock.expect(c4[0] @ c4[2], psi4), atol=1e-12
         )
+        with pytest.raises(ValueError, match="out of range"):  # before it allocates 2^40 amplitudes
+            fock.partial_trace(jnp.ones(40), fock.FermionFock(40, 1), (40,))
         # Reordered keep=(2, 0): c_{A,0} = c_2, c_{A,1} = c_0 -> <c_2† c_0>
         rho_A_rev = fock.partial_trace(psi4, sp_f4, (2, 0))
         np.testing.assert_allclose(

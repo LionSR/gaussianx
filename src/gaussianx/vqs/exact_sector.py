@@ -19,7 +19,8 @@ from ..gaussian.fock_slater import relabel_fock_sign, sector_indices
 def spin_sector_basis(n_sites: int, n_elec: int) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     """Return bitmask array `(D,)`, occupation matrix `(D, N)`, and bitmask-to-index map."""
     occupied = sector_indices(n_sites, n_elec).astype(np.int64)
-    masks = np.sum(1 << occupied, axis=1)
+    bits = occupied if n_sites < 64 else occupied.astype(object)  # Python integers have no largest value
+    masks = np.sum(1 << bits, axis=1)
     occupations = np.zeros((len(occupied), n_sites))
     np.put_along_axis(occupations, occupied, 1.0, axis=1)
     return masks, occupations, {mask: index for index, mask in enumerate(masks.tolist())}

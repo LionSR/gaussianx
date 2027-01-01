@@ -398,14 +398,14 @@ def partial_trace(
         full = FermionFock(space.n_modes)
     elif isinstance(space, SpinFock) and not space.is_full:
         full = SpinFock(space.n_sites)
+    dims = full.factor_dims if isinstance(full, ProductSpace) else full.local_dims
+    if any(not 0 <= i < len(dims) for i in keep):
+        raise ValueError(f"keep indices {keep} out of range [0, {len(dims)}).")
     if full is not space:  # a sector of fixed number is not a product of its sites
         state = _embed(state, space.states, full.dim)
         if not pure:  # the rows as well
             state = _embed(state.T, space.states, full.dim).T
 
-    dims = full.factor_dims if isinstance(full, ProductSpace) else full.local_dims
-    if any(not 0 <= i < len(dims) for i in keep):
-        raise ValueError(f"keep indices {keep} out of range [0, {len(dims)}).")
     perm = keep + tuple(i for i in range(len(dims)) if i not in keep)
     if isinstance(full, FermionFock) and full.is_full:
         signs = _fermion_reorder_signs(full.n_modes, perm)
