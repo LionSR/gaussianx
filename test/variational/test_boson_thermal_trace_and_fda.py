@@ -595,6 +595,11 @@ def test_boson_fda_grand_canonical_metaplectic_and_detailed_balance():
         expected_df_cold = w0 - 0.5 * (sig_cold**2) / t_cold
         assert math.isfinite(df_cold)
         np.testing.assert_allclose(df_cold, expected_df_cold, atol=1e-4, rtol=1e-4)
+        # e^{1000} * 1e-300 / 2 is larger than 1e100 and smaller than 1e300. Relative to e^{1000} both would vanish.
+        spectrum = jnp.array([[1e-300, 1e100, 0.0], [1e-300, 1e300, 0.0]])
+        shifts = boson_fda.detailed_balance_free_energy(jnp.array([-1.0, 0.0, 1.0]), spectrum, 1e-3)
+        logs = [1000 - 300 * math.log(10) - math.log(2), 300 * math.log(10)]
+        np.testing.assert_allclose(shifts, [-1e-3 * x for x in logs], rtol=1e-12)
 
         # 4b. High-occupation identity preservation in float32 (no 1 + occ - occ cancellation at t = 0).
         s_hi_occ = boson_fda.boson_fda_ramsey_overlap(

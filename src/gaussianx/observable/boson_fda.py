@@ -558,6 +558,15 @@ def _spectrum_arguments(omega, spectrum, temperature, *shifts) -> list[Array]:
     return [om, a, temp, *shifts]
 
 
+def _log_magnitude(a: Array) -> Array:
+    """Logarithm of `|a|` to be added to an exponent, so that large numbers cancel before the exponential.
+
+    Where `a` vanishes, it is -inf with the derivative zero.
+    """
+    present = a != 0
+    return jnp.where(present, jnp.log(jnp.where(present, jnp.abs(a), 1.0)), -jnp.inf)
+
+
 def ejection_from_injection_detailed_balance(
     omega: Array,
     injection_spectrum: Array,
@@ -580,10 +589,7 @@ def ejection_from_injection_detailed_balance(
             )
 
     a_rev = a_inj[..., ::-1]
-    present = a_rev != 0
-    # The logarithm of the spectrum joins the exponent, so that two large numbers can cancel.
-    exponent = (df + om) / temp + jnp.log(jnp.where(present, jnp.abs(a_rev), 1.0))
-    return jnp.sign(a_rev) * jnp.exp(jnp.where(present, exponent, -jnp.inf))
+    return jnp.sign(a_rev) * jnp.exp((df + om) / temp + _log_magnitude(a_rev))
 
 
 def detailed_balance_free_energy(
@@ -603,7 +609,8 @@ def detailed_balance_free_energy(
     om, a_inj, temp = _spectrum_arguments(omega, injection_spectrum, temperature)
     widths = jnp.diff(om)
     weights = (jnp.pad(widths, (1, 0)) + jnp.pad(widths, (0, 1))) / 2  # trapezoidal rule
-    return -temp * jax.scipy.special.logsumexp(-om / temp, axis=-1, b=weights * a_inj)
+    exponent = _log_magnitude(a_inj) - om / temp
+    return -temp * jax.scipy.special.logsumexp(exponent, axis=-1, b=weights * jnp.sign(a_inj))
 
 
 __all__ = [

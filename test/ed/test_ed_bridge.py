@@ -133,7 +133,7 @@ def test_spin_hamiltonians():
             assert_same_matrix(H, fock.SpinFock(N), pauli=notation)
             assert operator_sum_to_quspin_spec(H, pauli=notation).pauli is (pauli if notation is None else notation)
         small = SpinHamiltonian(H.J[:3, :3], h[:3], pauli=pauli)
-        assert_same_matrix(small, fock.SpinFock(3, spin=1.0), spin=1.0)
+        assert_same_matrix(small, fock.SpinFock(3, spin=1.0), spin=1.0 + 1e-12)
 
 
 def test_products_of_spin_matrices():

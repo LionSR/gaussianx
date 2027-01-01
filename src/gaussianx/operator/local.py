@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, ClassVar
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jax import Array
@@ -147,6 +148,7 @@ class Kinetic:
     batch: int | None = field(default=None, metadata={"static": True})
     hermitian: ClassVar[bool] = True
 
+    @eqx.filter_jit  # otherwise the loop over the batches is compiled at every call
     def local(self, state: Any, x: Array) -> Array:
         """Local value at `x`."""
         weights = self.weights.ravel()

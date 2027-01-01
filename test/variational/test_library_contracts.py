@@ -14,6 +14,7 @@ import gaussianx as ng
 from gaussianx.models import bose_hubbard, boson_impurity_bound, structured_bath
 from gaussianx.models.bose_polaron import quench_dynamics
 from gaussianx.observable import entanglement, fermion_rpa, low_rank, resolvent
+from gaussianx.operator import local
 from gaussianx.transformations.base import Transformation
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "gaussianx"
@@ -439,6 +440,11 @@ def test_repeated_eager_calls_do_not_compile(caplog):
         superfluid = bose_hubbard.solve_bloch(ng.lattice.dispersion_cubic((5,), mu=0.1), (5,), U=1.0, T=0.0)
         polaron = quench_dynamics.BosePolaronQuenchModel.build(a_bb=0.05, n_k=32)
         momenta = iter((1, 2))
+        kinetic = local.Kinetic(jnp.ones(4), batch=2)
+
+        class Oscillators:
+            log_kernel = staticmethod(lambda x, y: -(x @ x + y @ y) / 2)
+
         calls = {
             "Pfaffian": lambda: pfaffian.pf(covariance, offdiag=True),
             "factors": lambda: pfaffian.factorize(covariance - covariance.T, skew=True, offdiag=True),
@@ -474,6 +480,7 @@ def test_repeated_eager_calls_do_not_compile(caplog):
                 boson_impurity_bound.BosonImpurityModel(0.2, 0.3)
             ),
             "dimer": lambda: polaron.dimer_energy(2.0),
+            "kinetic energy in batches": lambda: local.local_value((kinetic,), Oscillators, orbitals),
         }
         for name, call in calls.items():
             call()
