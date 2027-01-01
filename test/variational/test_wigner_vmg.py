@@ -277,6 +277,37 @@ def test_velocity_derivative_matches_finite_differences():
         np.testing.assert_allclose(change, difference, rtol=1e-6, atol=1e-6 * h)
 
 
+@pytest.mark.parametrize(
+    ("cov_kind", "even_parity", "peak_normalized"),
+    [("squeezed", False, True), ("squeezed_cartesian", True, True), ("squeezed_cartesian", True, False)],
+)
+def test_velocity_of_many_modes_solves_the_equations_with_the_dense_metric(cov_kind, even_parity, peak_normalized):
+    """With more modes than components the velocity comes from a smaller system that never forms the metric."""
+    spec = KerrLatticeSpec.square_2d(3, U=4.0, Delta=-2.0, G=1.0, J=2.0, gamma=1.0, eta=1.0)
+    state = WignerGaussianSum.from_vacuum_spectators(
+        9, 2, cov_kind=cov_kind, even_parity=even_parity, spectator_weight=0.2, beta_spread=0.4, seed=4
+    )
+
+    def factors(theta):
+        """Ratios of the weights in the two normalizations."""
+        components = state.unpack_per_component(theta)
+        return jnp.exp(jax.vmap(wigner.peak_beta_shift)(components.beta, components.covariances()))
+
+    @jax.jit
+    def velocities(theta):
+        metric, force = vmg_metric_and_force(state, spec)
+        if peak_normalized:
+            jacobian = jax.jacfwd(lambda x: x.at[:, 0].multiply(factors(x)))(theta.at[:, 0].divide(factors(theta)))
+            jacobian = jacobian.reshape(metric.shape)
+            metric, force = jacobian.T @ metric @ jacobian, jacobian.T @ force
+        shift = 1e-7 * jnp.trace(metric) / len(metric)
+        expected = jnp.linalg.solve(metric + shift * jnp.eye(len(metric)), force)
+        return vmg_tdvp_rhs(state, spec, peak_normalized=peak_normalized, preserve_trace=False).ravel(), expected
+
+    velocity, expected = velocities(state.pack_per_component())
+    np.testing.assert_allclose(velocity, expected, rtol=0, atol=1e-7 * np.abs(expected).max())
+
+
 def test_dense_and_squeezed_covariances_give_the_same_force():
     """`cov_kind="dense"` stores the covariances themselves, not factors of them."""
     with jax.enable_x64():
@@ -549,6 +580,17 @@ def test_vmg_integrators_solve_gaussian_dynamics(integrator):
         assert occupation[-1] > 5e-3
         np.testing.assert_allclose(trace, 1.0, atol=1e-13)
         np.testing.assert_allclose(occupation, n_exact, atol=1e-7)
+
+
+def test_vmg_reports_too_many_steps():
+    """An evolution that needs more than `max_steps` steps raises an error or returns infinite values."""
+    start = WignerGaussianSum.from_vacuum_spectators(1, 1, cov_kind="squeezed_cartesian", even_parity=True)
+    options = {"t_final": 1.0, "dt": 1e-3, "n_save": 10, "integrator": "tsit5", "max_steps": 3}
+    evolve = partial(evolve_wigner_vmg, start, KerrLatticeSpec(n_modes=1, G=1.0), **options)
+    final, _, weights = evolve(throw=False, observe=lambda state: state.c)
+    assert np.isfinite(weights[:2]).all() and np.isinf(weights[2:]).all() and np.isinf(final.c).all()
+    with pytest.raises(RuntimeError, match="maximum number of solver steps"):
+        jax.block_until_ready(evolve())  # a GPU reports the error when the result is ready
 
 
 def test_vmg_rejects_unknown_integrators():

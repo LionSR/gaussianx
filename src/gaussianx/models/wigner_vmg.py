@@ -36,6 +36,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from jax import Array
+import numpy as np
 
 from .. import dynamics
 from ..gaussian import wigner
@@ -223,38 +224,155 @@ def _unpack(like: WignerGaussianSum, theta: Array, peak_normalized: bool) -> Wig
     return replace(state, c=state.c * jnp.exp(_peak_shifts(state))) if peak_normalized else state
 
 
-def _metric_and_force(
-    like: WignerGaussianSum, theta: Array, couplings: dict[str, Any], peak_normalized: bool
-) -> tuple[Array, Array]:
-    """Metric `(P, P)` and force `(P,)` at the packed parameters `theta`, from derivatives of the pair integrals."""
-    options = {"hilbert_schmidt": True, "peak_normalized": peak_normalized}
+def _images(like: WignerGaussianSum) -> tuple[Array, float]:
+    r"""Signs $(s, s')$ of the images $s\boldsymbol{\alpha} + is'\boldsymbol{\beta}$ of a centre, and their weight.
 
-    def component(row: Array) -> tuple[Array, Array, Array]:
-        one = like.unpack_per_component(row[None])
-        return one.c[0], one.alpha[0] + 1j * one.beta[0], one.covariances()[0]
+    The product of the real parts of two components with real covariances contains the second one and its complex
+    conjugate. All integrals are even under $\boldsymbol{\xi} \to -\boldsymbol{\xi}$, so even parity only adds the
+    images with the opposite signs.
+    """
+    if like.even_parity:
+        return jnp.array([[1.0, 1.0], [1.0, -1.0], [-1.0, -1.0], [-1.0, 1.0]]), 1.0
+    return jnp.array([[1.0, 1.0], [1.0, -1.0]]), 0.5
 
-    def real_pair(integral, row_a: Array, row_b: Array) -> Array:
-        """Integral over the product of the real parts of two components."""
-        c_a, mu_a, S_a = component(row_a)
-        c_b, mu_b, S_b = component(row_b)
-        # Real covariances give Re[f(mu_a^*, mu_b)] = Re[f(mu_a, mu_b^*)]. The generator is even under
-        # xi -> -xi, so even parity only adds the images -mu_b. Mapping over the images traces f once.
-        images, weight = [mu_b, mu_b.conj()], 0.5
-        if like.even_parity:
-            images, weight = images + [-mu for mu in images], 1.0
-        values = jax.vmap(lambda mu: integral(mu_a, S_a, mu, S_b).real)(jnp.stack(images))
-        return c_a * c_b * weight * jnp.sum(values)
 
-    def pairs(f):
-        """`f` at every pair of rows."""
-        return jax.vmap(jax.vmap(f, in_axes=(None, 0)), in_axes=(0, None))
+def _pair_integral(like: WignerGaussianSum, integral: Callable[..., Array], row_a: Array, row_b: Array) -> Array:
+    """Integral over the product of the real parts of two components with the packed parameters `row_a` and `row_b`."""
+    a, b = (like.unpack_per_component(row[None]) for row in (row_a, row_b))
+    signs, weight = _images(like)
 
-    overlap = partial(real_pair, partial(wigner.pair_overlap, **options))
-    generator = partial(real_pair, partial(wigner.liouvillian_pair, **couplings, **options))
-    T = pairs(jax.jacfwd(jax.grad(overlap), argnums=1))(theta, theta)
+    def image(s: Array) -> Array:
+        mu_b = s[0] * b.alpha[0] + 1j * s[1] * b.beta[0]
+        return integral(a.alpha[0] + 1j * a.beta[0], a.covariances()[0], mu_b, b.covariances()[0]).real
+
+    # Mapping over the images traces the integral once.
+    return a.c[0] * b.c[0] * weight * jnp.sum(jax.vmap(image)(signs))
+
+
+def _at_pairs(f: Callable[[Array, Array], Any]) -> Callable[[Array, Array], Any]:
+    """`f(row_a, row_b)` at every pair of rows of two matrices."""
+    return jax.vmap(jax.vmap(f, in_axes=(None, 0)), in_axes=(0, None))
+
+
+def _metric(like: WignerGaussianSum, theta: Array, peak_normalized: bool) -> Array:
+    """Metric `(P, P)` at the packed parameters `theta`, from second derivatives of the overlaps."""
+    overlap = partial(wigner.pair_overlap, hilbert_schmidt=True, peak_normalized=peak_normalized)
+    T = _at_pairs(jax.jacfwd(jax.grad(partial(_pair_integral, like, overlap)), argnums=1))(theta, theta)
     T = T.transpose((0, 2, 1, 3)).reshape((theta.size, theta.size))
-    V = jax.grad(lambda rows: jnp.sum(pairs(generator)(rows, theta)))(theta)
-    return 0.5 * (T + T.T), V.ravel()
+    return 0.5 * (T + T.T)
+
+
+def _force(like: WignerGaussianSum, theta: Array, couplings: dict[str, Any], peak_normalized: bool) -> Array:
+    """Force `(N_G, p_comp)` at the packed parameters `theta`, from derivatives of the integrals of the generator."""
+    generator = partial(wigner.liouvillian_pair, **couplings, hilbert_schmidt=True, peak_normalized=peak_normalized)
+    integrals = _at_pairs(partial(_pair_integral, like, generator))
+    return jax.grad(lambda rows: jnp.sum(integrals(rows, theta)))(theta)
+
+
+def _shift(reg: float | Array, relative_reg: bool, trace: Array, size: int) -> float | Array:
+    """Number added to the diagonal of a metric with `size` rows and the trace `trace`."""
+    return reg * jnp.maximum(trace / size, 1e-30) if relative_reg else reg
+
+
+def _solve_by_modes(
+    like: WignerGaussianSum, theta: Array, rhs: Array, reg: float | Array, relative_reg: bool, peak_normalized: bool
+) -> Array:
+    r"""Solution $X$ of $(T + \lambda)X = R$ for covariances without correlations between the modes.
+
+    The logarithm $g = \sum_m g_m$ of the overlap of two components is a sum over the modes $m$. The metric between the
+    parameters of the components $a$ and $b$ is therefore, up to a sum over the images and their weight,
+
+    $$
+    T_{ab} = \mathrm{Re}\left[e^g u v^{\mathsf{T}}\right] + c_a c_b \mathrm{Re}\left[e^g \partial_a\partial_b g\right],
+    \qquad u = (1, c_a \partial_a g), \qquad v = (1, c_b \partial_b g),
+    $$
+
+    where $\partial_a$ is the derivative with respect to the centre and the covariance of the component $a$. The second
+    term connects only parameters of the same mode. The solutions $X$ for the weights and the numbers
+    $z = v^{\mathsf{T}} X_b$ of all pairs and images form a linear system whose size does not depend on the number of
+    modes. The solutions for the centres and covariances follow from them in every mode separately.
+    """
+    N, M, (signs, weight) = like.n_gaussians, like.n_modes, _images(like)
+    mode = np.arange(M)
+    columns = 2 * mode, 2 * mode + 1, 2 * (M + mode), 2 * (M + mode) + 1, 4 * M + mode, 5 * M + mode
+    order = 1 + np.stack(columns, axis=1)  # the two parameters of alpha, beta and the covariance in every mode
+
+    def log_overlap(x: Array, y: Array, s: Array) -> Array:
+        """Part of $g$ from one mode, in which the two components have the parameters `x` and `y` `(6,)`."""
+
+        def gaussian(alpha: Array, beta: Array, cov: Array) -> tuple[Array, Array]:
+            return alpha + 1j * beta, replace(like, cov_params=cov[None, :, None]).covariances()[0]
+
+        a, b = gaussian(x[:2], x[2:4], x[4:]), gaussian(s[0] * y[:2], s[1] * y[2:4], y[4:])
+        return wigner.log_overlap(*a, *b, peak_normalized=peak_normalized)
+
+    def derivatives(x: Array, y: Array, s: Array) -> tuple[Array, Array, Array, Array]:
+        first = jax.jacfwd(log_overlap, (0, 1))(x, y, s)
+        return log_overlap(x, y, s), *first, jax.jacfwd(jax.jacfwd(log_overlap), 1)(x, y, s)
+
+    def parts(z: Array) -> Array:
+        """Real and imaginary parts in the last axis, which counts the images."""
+        return jnp.stack([z.real, z.imag], axis=-1).reshape((*z.shape[:-1], -1))
+
+    # Indices: modes m, parameters i and j of one mode, components a to d, images s, their real and imaginary parts
+    # k and l, right-hand sides n.
+    c, x = theta[:, 0], jnp.moveaxis(theta[:, order], 1, 0)
+    at_images = jax.vmap(derivatives, (None, None, 0))
+    g, g_a, g_b, g_ab = jax.vmap(_at_pairs(lambda x, y: at_images(x, y, signs)))(x, x)
+    w = weight * jnp.exp(jnp.sum(g, axis=0))
+    E = parts(w.conj())
+    U = parts(jnp.einsum("abs,mabsi,a->maibs", w, g_a, c).conj())
+    V = parts(jnp.einsum("mabsi,b->mbias", g_b, c))
+    D = jnp.einsum("abs,mabsij,a,b->maibj", w, g_ab, c, c).real
+    real = jnp.tile(jnp.array([1.0, 0.0]), len(signs))  # the weights contribute only to the real parts of z
+    trace = jnp.einsum("aak,k->", E, real) + jnp.einsum("maiak,maiak->", U, V) + jnp.einsum("maiai->", D)
+    reg = _shift(reg, relative_reg, trace, theta.size)
+
+    def project(weights: Array, local: Array) -> Array:
+        """The numbers $z$ that belong to the solutions `weights` `(a, n)` and `local` `(m, a, i, n)`."""
+        return jnp.einsum("bn,a,k->abkn", weights, jnp.ones(N), real) + jnp.einsum("mbiak,mbin->abkn", V, local)
+
+    def residual(weights: Array, local: Array) -> tuple[Array, Array]:
+        z = project(weights, local)
+        of_weights = rhs[:, 0] - reg * weights - jnp.einsum("abk,abkn->an", E, z)
+        coupled = jnp.einsum("maibj,mbjn->main", D, local) + jnp.einsum("maibk,abkn->main", U, z)
+        return of_weights, jnp.moveaxis(rhs[:, order], 1, 0) - reg * local - coupled
+
+    size, n_z = 6 * N, E.size
+    inverse = jnp.linalg.inv(D.reshape((M, size, size)) + reg * jnp.eye(size)).reshape(D.shape)
+    response = jnp.einsum("maicj,mcjbk->maicbk", inverse, U)
+    from_weights = project(jnp.eye(N), jnp.zeros((M, N, 6, N))).reshape((n_z, N))
+    from_z = jnp.einsum("mbiak,mbicdl->abkcdl", V, response).reshape((n_z, n_z))
+    system = [
+        [reg * jnp.eye(N), jax.scipy.linalg.block_diag(*E.reshape((N, -1)))],
+        [-from_weights, jnp.eye(n_z) + from_z],
+    ]
+    factor = jax.scipy.linalg.lu_factor(jnp.block(system))
+
+    def solve(weights: Array, local: Array) -> tuple[Array, Array]:
+        local = jnp.einsum("maibj,mbjn->main", inverse, local)
+        z = project(jnp.zeros_like(weights), local).reshape((n_z, -1))
+        z = jax.scipy.linalg.lu_solve(factor, jnp.concatenate([weights, z]))
+        return z[:N], local - jnp.einsum("maicbk,cbkn->main", response, z[N:].reshape((*E.shape, -1)))
+
+    # One step of iterative refinement: components that nearly coincide make the metric almost singular.
+    x = solve(rhs[:, 0], jnp.moveaxis(rhs[:, order], 1, 0))
+    weights, local = jax.tree.map(jnp.add, x, solve(*residual(*x)))
+    return jnp.zeros_like(rhs).at[:, 0].set(weights).at[:, order].set(jnp.moveaxis(local, 0, 1))
+
+
+def _solve(
+    like: WignerGaussianSum, theta: Array, rhs: Array, reg: float | Array, relative_reg: bool, peak_normalized: bool
+) -> Array:
+    r"""Solution of $(T + \lambda)X = R$ for right-hand sides `(N_G, p_comp, n)`."""
+    signs, _ = _images(like)
+    # The linear system of `_solve_by_modes` has N_G + 2 len(signs) N_G^2 rows, and the metric has N_G (1 + 6 M) rows.
+    if like.is_block_diag and len(signs) * like.n_gaussians < 3 * like.n_modes:
+        return _solve_by_modes(like, theta, rhs, reg, relative_reg, peak_normalized)
+    T = _metric(like, theta, peak_normalized)
+    shifted = T + _shift(reg, relative_reg, jnp.trace(T), len(T)) * jnp.eye(len(T))
+    factor = jax.scipy.linalg.cho_factor(shifted, lower=True)
+    return jax.scipy.linalg.cho_solve(factor, rhs.reshape((len(T), -1))).reshape(rhs.shape)
 
 
 def _velocity(
@@ -268,24 +386,21 @@ def _velocity(
     peak_normalized: bool,
 ) -> Array:
     """Regularized Dirac–Frenkel velocity `(N_G, p_comp)` at the packed parameters `theta`."""
-    T, V = _metric_and_force(like, theta, couplings, peak_normalized)
-    if relative_reg:
-        reg = reg * jnp.maximum(jnp.trace(T) / len(T), 1e-30)
-    factor = jax.scipy.linalg.cho_factor(T + reg * jnp.eye(len(T)), lower=True)
+    solve = partial(_solve, like, theta, reg=reg, relative_reg=relative_reg, peak_normalized=peak_normalized)
+    force = _force(like, theta, couplings, peak_normalized)
     if not preserve_trace:
-        return jax.scipy.linalg.cho_solve(factor, V).reshape(theta.shape)
+        return solve(force[..., None])[..., 0]
     # The velocity is orthogonal to the gradient of the trace, which adds one right-hand side and a Lagrange multiplier.
-    a = jax.grad(lambda x: jnp.sum(_unpack(like, x, peak_normalized).c))(theta).ravel()
-    u, w = jax.scipy.linalg.cho_solve(factor, jnp.stack([V, a], axis=1)).T
-    overlap = a @ w
-    multiplier = (a @ u) / jnp.where(jnp.abs(overlap) > 1e-30, overlap, 1.0)
-    return (u - multiplier * w).reshape(theta.shape)
+    a = jax.grad(lambda x: jnp.sum(_unpack(like, x, peak_normalized).c))(theta)
+    u, w = jnp.moveaxis(solve(jnp.stack([force, a], axis=-1)), -1, 0)
+    overlap = jnp.vdot(a, w)
+    return u - jnp.vdot(a, u) / jnp.where(jnp.abs(overlap) > 1e-30, overlap, 1.0) * w
 
 
 @partial(
     jax.jit,
     static_argnames=(
-        "n_save", "sub_steps", "integrator", "max_steps", "relative_reg", "preserve_trace", "peak_normalized"
+        "n_save", "sub_steps", "integrator", "max_steps", "throw", "relative_reg", "preserve_trace", "peak_normalized"
     ),
 )
 def _trajectory(
@@ -300,6 +415,7 @@ def _trajectory(
     rtol: float | Array,
     atol: float | Array,
     max_steps: int,
+    throw: bool,
     reg: float | Array,
     relative_reg: bool,
     preserve_trace: bool,
@@ -317,7 +433,7 @@ def _trajectory(
     )
     ts, theta = jnp.linspace(0.0, t_final, n_save + 1, dtype=jnp.float64), _pack(state, peak_normalized)
     if integrator != "rk4":
-        options = {"rtol": rtol, "atol": atol, "max_steps": max_steps}
+        options = {"rtol": rtol, "atol": atol, "max_steps": max_steps, "throw": throw}
         solution = dynamics.diffeqsolve(
             lambda theta, _: velocity(theta), theta, 0.0, t_final, dt, solver=integrator, ts=ts, **options
         )
@@ -352,7 +468,8 @@ def vmg_metric_and_force(
         Symmetric positive-semidefinite metric `T` of shape `(P, P)` and force `V` of shape `(P,)`,
         where $P = N_{\mathrm{G}} \cdot p_{\mathrm{comp}}$.
     """
-    return _metric_and_force(state, state.pack_per_component(), _couplings(spec), False)
+    theta = state.pack_per_component()
+    return _metric(state, theta, False), _force(state, theta, _couplings(spec), False).ravel()
 
 
 def vmg_tdvp_rhs(
@@ -366,11 +483,12 @@ def vmg_tdvp_rhs(
 ) -> Array:
     r"""Evaluate regularized Dirac–Frenkel velocity $\dot{\boldsymbol{\theta}}$ of shape `(N_G, p_comp)`.
 
-    The options are those of `evolve_wigner_vmg`. Solves $(T + \lambda_{\mathrm{eff}} I)\dot{\boldsymbol{\theta}} = \mathbf{V}$ via Cholesky
-    factorization (with scale-invariant $\lambda_{\mathrm{eff}} = \mathrm{reg}\cdot\mathrm{Tr}(T)/\dim(T)$
-    when `relative_reg=True`), and when `preserve_trace=True` applies the exact rank-1 KKT
-    projection onto $\sum_{i=1}^{N_{\mathrm{G}}} \dot{c}_i = 0$ so $\mathrm{Tr}\,\hat{\rho}(t) \equiv 1$
-    is conserved to machine precision.
+    The options are those of `evolve_wigner_vmg`. Solves
+    $(T + \lambda_{\mathrm{eff}} I)\dot{\boldsymbol{\theta}} = \mathbf{V}$ by a Cholesky factorization of the metric,
+    or mode by mode without the metric if the modes are uncorrelated and numerous. With `relative_reg=True` the shift
+    is $\lambda_{\mathrm{eff}} = \mathrm{reg}\cdot\mathrm{Tr}(T)/\dim(T)$. With `preserve_trace=True` the velocity is
+    projected onto $\sum_{i=1}^{N_{\mathrm{G}}} \dot{c}_i = 0$, so that $\mathrm{Tr}\,\hat{\rho}(t) = 1$ is conserved
+    to machine precision.
     """
     return _velocity(
         state,
@@ -398,6 +516,7 @@ def evolve_wigner_vmg(
     rtol: float = 1e-6,
     atol: float = 1e-8,
     max_steps: int = 100000,
+    throw: bool = True,
     observe: Callable[[WignerGaussianSum], Any] | None = None,
 ) -> tuple[WignerGaussianSum, Array, Any]:
     r"""Propagate a `WignerGaussianSum` state under the Lindblad master equation.
@@ -432,6 +551,9 @@ def evolve_wigner_vmg(
         Adaptive tolerances when ``integrator`` is ``"dopri5"`` or ``"tsit5"``.
     max_steps : int, optional
         Maximum adaptive steps when ``integrator`` is ``"dopri5"`` or ``"tsit5"``.
+    throw : bool, optional
+        If `False`, an integration that reaches `max_steps` returns infinite parameters from there on
+        instead of raising an error.
     observe : callable, optional
         Optional pure-JAX observable callback `state -> PyTree` evaluated at saved times.
 
@@ -454,6 +576,7 @@ def evolve_wigner_vmg(
         rtol=rtol,
         atol=atol,
         max_steps=max_steps,
+        throw=bool(throw),
         reg=reg,
         relative_reg=bool(relative_reg),
         preserve_trace=bool(preserve_trace),
