@@ -12,7 +12,7 @@ from jax.sharding import Mesh, PartitionSpec
 from numpy.testing import assert_allclose
 
 from gaussianx.gaussian import pfaffian
-from gaussianx.gaussian.low_rank import init_pfaffian_cache
+from gaussianx.gaussian.low_rank import occupy
 from gaussianx.gaussian.pfaffian import det_and_adjugate, det_smooth, pf, pf_and_adjugate, pf_small, slogpf
 
 
@@ -138,13 +138,13 @@ def test_inverse_of_the_occupied_block():
     """The cached inverse is right for badly scaled rows, and zero for an odd block or an empty row."""
     scale = np.geomspace(1e-60, 1e60, 40)
     F = jnp.array(scale[:, None] * _skew(np.random.default_rng(7), 40, complex_=True) * scale)
-    cache = init_pfaffian_cache(F, jnp.arange(40))
-    assert_allclose(scale[:, None] * cache.inv @ F / scale, np.eye(40), atol=1e-10)
+    state = occupy(F, jnp.arange(40), paired=True)
+    assert_allclose(scale[:, None] * state.inverse @ F / scale, np.eye(40), atol=1e-10)
 
-    odd = init_pfaffian_cache(F, jnp.arange(35))
-    empty_row = init_pfaffian_cache(F.at[7].set(0).at[:, 7].set(0), jnp.arange(40))
+    odd = occupy(F, jnp.arange(35), paired=True)
+    empty_row = occupy(F.at[7].set(0).at[:, 7].set(0), jnp.arange(40), paired=True)
     for singular in (odd, empty_row):
-        assert singular.amp == 0 and not singular.inv.any()
+        assert singular.amplitude == 0 and not singular.inverse.any()
 
 
 def _sharded(f, mesh):
@@ -154,9 +154,9 @@ def _sharded(f, mesh):
 def test_eager_calls_compile_once():
     A = jnp.array(_skew(np.random.default_rng(9), 34))
     kernels = pfaffian._sweep, pfaffian._shrinking_sweep, pfaffian._fermix_call
-    pf(A), init_pfaffian_cache(A, jnp.arange(34)), pfaffian._fermix_det(A)
+    pf(A), occupy(A, jnp.arange(34), paired=True), pfaffian._fermix_det(A)
     compiled = [f._cache_size() for f in kernels]
-    pf(2 * A), init_pfaffian_cache(2 * A, jnp.arange(34)), pfaffian._fermix_det(2 * A)
+    pf(2 * A), occupy(2 * A, jnp.arange(34), paired=True), pfaffian._fermix_det(2 * A)
     assert [f._cache_size() for f in kernels] == compiled
 
 
@@ -309,8 +309,7 @@ def test_repair_of_mapped_matrices(monkeypatch):
 
 
 def test_gradient_at_zero_pivot():
-    # Pf = x with an identically zero first column at x = 0; see
-    # benchmarks/pfaffian/README.md for a backend that returns slope 0 there.
+    # Pf = x, whose matrix has a zero first column at x = 0. An elimination that stops there gives the slope 0.
     def value(x):
         A = jnp.zeros((8, 8)).at[0, 2].set(x)
         return pf(A.at[1, 4].set(1.0).at[3, 5].set(1.0).at[6, 7].set(1.0))

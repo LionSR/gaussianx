@@ -40,7 +40,7 @@ $$
 
 The phase factor $e^{-i\bar p^T w}$ enters whenever orbitals are complex; apply Wick's theorem strictly to the Gaussian reference covariance before dressing with $U$.
 
-For small insertions, [wick.py](../../src/gaussianx/gaussian/wick.py) evaluates ordered products of up to eight linear forms (including a left or right boson Weyl insertion) using $\Gamma_b + i\sigma$ and $\Gamma_f\tau_x$ with unconjugated bilinear coefficient rows. On full lattices, use structured matrix formulas because the recurrence scales exponentially in insertion count; longer fermion products use the [Fermix Pfaffian](../pfaffian/README.md), while the boson recurrence is capped at eight.
+For small insertions, [wick.py](../../src/gaussianx/gaussian/wick.py) evaluates ordered products of up to eight linear forms (including a left or right boson Weyl insertion) using $\Gamma_b + i\sigma$ and $\Gamma_f\tau_x$ with unconjugated bilinear coefficient rows. On full lattices, use structured matrix formulas because the recurrence scales exponentially in insertion count; longer fermion products use the [Pfaffian](../../src/gaussianx/gaussian/pfaffian.py), while the boson recurrence is capped at eight.
 
 ## Moving frame
 
