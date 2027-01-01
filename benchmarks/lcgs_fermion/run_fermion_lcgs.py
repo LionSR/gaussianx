@@ -37,7 +37,6 @@ from gaussianx.lattice import space_group_irrep
 from gaussianx.minimizers import (
     minimize_gaussian_mixture,
     minimize_gaussian_sum,
-    minimize_projected_gaussian_sum,
     over_starts,
 )
 from gaussianx.operator.contraction import energy_variance, projected_energy_variance
@@ -112,7 +111,7 @@ class GroundStates(Config):
         best = minimize(H, state, max_steps=20_000)
         if self.projected:
             perms, _ = space_group_irrep(*self.problem.lattice.shape, point_group=False)
-            minimize = partial(minimize_projected_gaussian_sum, perms=perms, **options)
+            minimize = partial(minimize, perms=perms)
             variance = partial(projected_energy_variance, perms=perms)
             best = minimize(H, best.value, max_steps=20_000)
 

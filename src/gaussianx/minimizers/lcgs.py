@@ -378,33 +378,80 @@ def _boutin_bauer_phase(
     )
 
 
-def _minimize_lcgs_core(
-    sh_matrix_fn,
-    row_sh_fn,
+@eqx.filter_jit
+def minimize_gaussian_sum(
     H,
     init: GaussianSum,
     *,
+    perms: Array | SymmetryProjector | None = None,
+    weights: Array | None = None,
+    spin_flip: bool = False,
     strategy: str = "varpro",
     tol: float = 1.0e-8,
     max_steps: int = 200,
     rtol: float = 1.0e-10,
     lr: float = 0.05,
     reorth_fn=None,
-    projected: bool = False,
     target_branches: int | None = None,
     freeze_init: bool = False,
     seed: int = 0,
     grow_every: int = 20,
     perturb_scale: float = 0.25,
     bb_eps: float = 1.0e-6,
+    chunk_size: int | None = None,
     saddle_checks: int = 0,
 ) -> SolveResult:
-    r"""Shared LCGS optimization engine for unprojected and symmetry-projected `GaussianSum` states."""
+    r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
+
+    `perms` is a `SymmetryProjector`, or an inverse site-permutation table `(Q, N)` with optional
+    `weights` and `spin_flip`. With it the state is $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$
+    (variation after projection).
+
+    Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (one branch after
+    the other at $O(M N^3)$, with the earlier ones fixed), and `"boutin_bauer"`
+    (amplitude-preconditioned rank growth). In `"greedy_fed"` the `tol` and `residual` of an
+    added branch refer to the square root of its energy gain.
+    For spin exchange with spin-independent hopping and no projection, the default chart
+    preserves unit occupation on isolated sites initially singly occupied in every determinant.
+    With positive `saddle_checks`, tests the endpoint curvature in amplitude-balanced branch
+    coordinates via `minimize_past_saddles` and steps off any saddle at most `saddle_checks`
+    times.
+    Returns `SolveResult(value=GaussianSum, objective=E_min, residual, steps, converged)`.
+
+    `H` must be Hermitian: only the upper triangle of the branch-pair matrix is evaluated and
+    the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
+    without an error.
+    """
     if strategy not in ("varpro", "greedy_fed", "boutin_bauer"):
         raise ValueError(
             f"Unsupported LCGS strategy {strategy!r}; "
             "expected 'varpro', 'greedy_fed', or 'boutin_bauer'."
         )
+    projected = perms is not None
+    if not projected and (weights is not None or spin_flip):
+        raise ValueError("`weights` and `spin_flip` belong to a projection, which needs `perms`.")
+    if projected and not isinstance(perms, SymmetryProjector):
+        perms = jnp.asarray(perms, dtype=jnp.int32)
+
+    def with_unit_coeffs(branches):
+        n = jax.tree.leaves(branches)[0].shape[0]
+        return GaussianSum(coeffs=jnp.ones(n, dtype=init.coeffs.dtype), branches=branches)
+
+    def sh_matrix_fn(branches):
+        state = with_unit_coeffs(branches)
+        if projected:
+            return projected_hamiltonian_matrix(
+                H, state, perms, weights=weights, spin_flip=spin_flip, chunk_size=chunk_size
+            )
+        return hamiltonian_matrix(H, state, chunk_size=chunk_size, hermitian=True)
+
+    def row_sh_fn(branches, new_branch):
+        state = with_unit_coeffs(branches)
+        if projected:
+            return projected_row_matrix_elements(
+                H, state, new_branch, perms, weights=weights, spin_flip=spin_flip
+            )
+        return *row_matrix_elements(H, state, new_branch), *overlap_and_matrix_element(H, new_branch, new_branch)
 
     branches0 = _prepare_lcgs_branches(H, init.coeffs, init.branches)
 
@@ -531,158 +578,6 @@ def _minimize_lcgs_core(
 
 
 @eqx.filter_jit
-def minimize_gaussian_sum(
-    H,
-    init: GaussianSum,
-    *,
-    strategy: str = "varpro",
-    tol: float = 1.0e-8,
-    max_steps: int = 200,
-    rtol: float = 1.0e-10,
-    lr: float = 0.05,
-    reorth_fn=None,
-    target_branches: int | None = None,
-    freeze_init: bool = False,
-    seed: int = 0,
-    grow_every: int = 20,
-    perturb_scale: float = 0.25,
-    bb_eps: float = 1.0e-6,
-    chunk_size: int | None = None,
-    saddle_checks: int = 0,
-) -> SolveResult:
-    r"""Variationally minimize $\langle \Psi | H | \Psi \rangle / \langle \Psi | \Psi \rangle$ for a `GaussianSum`.
-
-    Supports `"varpro"` (Golub–Pereyra variable projection), `"greedy_fed"` (one branch after
-    the other at $O(M N^3)$, with the earlier ones fixed), and `"boutin_bauer"`
-    (amplitude-preconditioned rank growth). In `"greedy_fed"` the `tol` and `residual` of an
-    added branch refer to the square root of its energy gain.
-    For spin exchange with spin-independent hopping, the default chart preserves
-    unit occupation on isolated sites initially singly occupied in every determinant.
-    With positive `saddle_checks`, tests the endpoint curvature in amplitude-balanced branch
-    coordinates via `minimize_past_saddles` and steps off any saddle at most `saddle_checks`
-    times.
-    Returns `SolveResult(value=GaussianSum, objective=E_min, residual, steps, converged)`.
-
-    `H` must be Hermitian: only the upper triangle of the branch-pair matrix is evaluated and
-    the lower one is filled by conjugation, so a non-Hermitian operator gives a wrong matrix
-    without an error.
-    """
-    c_dtype = init.coeffs.dtype
-
-    def _sh_matrix_fn(b):
-        m = int(jax.tree.leaves(b)[0].shape[0])
-        return hamiltonian_matrix(
-            H,
-            GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b),
-            chunk_size=chunk_size,
-            hermitian=True,
-        )
-
-    def _row_sh_fn(prev_b, new_b):
-        k = int(jax.tree.leaves(prev_b)[0].shape[0])
-        ps = GaussianSum(coeffs=jnp.ones((k,), dtype=c_dtype), branches=prev_b)
-        s_vec, h_vec = row_matrix_elements(H, ps, new_b)
-        s_diag, h_diag = overlap_and_matrix_element(H, new_b, new_b)
-        return s_vec, h_vec, s_diag, h_diag
-
-    return _minimize_lcgs_core(
-        _sh_matrix_fn,
-        _row_sh_fn,
-        H,
-        init,
-        strategy=strategy,
-        tol=tol,
-        max_steps=max_steps,
-        rtol=rtol,
-        lr=lr,
-        reorth_fn=reorth_fn,
-        target_branches=target_branches,
-        freeze_init=freeze_init,
-        seed=seed,
-        grow_every=grow_every,
-        perturb_scale=perturb_scale,
-        bb_eps=bb_eps,
-        saddle_checks=saddle_checks,
-    )
-
-
-@eqx.filter_jit
-def minimize_projected_gaussian_sum(
-    H,
-    init: GaussianSum,
-    perms: Array | SymmetryProjector,
-    *,
-    weights: Array | None = None,
-    spin_flip: bool = False,
-    strategy: str = "varpro",
-    tol: float = 1.0e-8,
-    max_steps: int = 200,
-    rtol: float = 1.0e-10,
-    lr: float = 0.05,
-    reorth_fn=None,
-    target_branches: int | None = None,
-    freeze_init: bool = False,
-    seed: int = 0,
-    grow_every: int = 20,
-    perturb_scale: float = 0.25,
-    bb_eps: float = 1.0e-6,
-    chunk_size: int | None = None,
-    saddle_checks: int = 0,
-) -> SolveResult:
-    r"""Symmetry-projected variation-after-projection (VAP) minimizer for $\hat{P}_G \sum_{a=1}^M c_a |\phi_a\rangle$.
-
-    `perms` is an inverse site-permutation table `(Q, N)` or a `SymmetryProjector`.
-    With positive `saddle_checks`, tests the endpoint curvature via `minimize_past_saddles`.
-    """
-    p_arr = perms if isinstance(perms, SymmetryProjector) else jnp.asarray(perms, dtype=jnp.int32)
-    c_dtype = init.coeffs.dtype
-
-    def _sh_matrix_fn(b):
-        m = int(jax.tree.leaves(b)[0].shape[0])
-        return projected_hamiltonian_matrix(
-            H,
-            GaussianSum(coeffs=jnp.ones((m,), dtype=c_dtype), branches=b),
-            p_arr,
-            weights=weights,
-            spin_flip=spin_flip,
-            chunk_size=chunk_size,
-        )
-
-    def _row_sh_fn(prev_b, new_b):
-        k = int(jax.tree.leaves(prev_b)[0].shape[0])
-        ps = GaussianSum(coeffs=jnp.ones((k,), dtype=c_dtype), branches=prev_b)
-        return projected_row_matrix_elements(
-            H,
-            ps,
-            new_b,
-            p_arr,
-            weights=weights,
-            spin_flip=spin_flip,
-        )
-
-    return _minimize_lcgs_core(
-        _sh_matrix_fn,
-        _row_sh_fn,
-        H,
-        init,
-        strategy=strategy,
-        projected=True,
-        tol=tol,
-        max_steps=max_steps,
-        rtol=rtol,
-        lr=lr,
-        reorth_fn=reorth_fn,
-        target_branches=target_branches,
-        freeze_init=freeze_init,
-        seed=seed,
-        grow_every=grow_every,
-        perturb_scale=perturb_scale,
-        bb_eps=bb_eps,
-        saddle_checks=saddle_checks,
-    )
-
-
-@eqx.filter_jit
 def minimize_gaussian_mixture(
     H,
     init: GaussianMixture,
@@ -717,7 +612,15 @@ def minimize_gaussian_mixture(
     )
 
 
-@dataclass(frozen=True, slots=True)
+def _solver(cls):
+    """Frozen dataclass of options. The arrays of the symmetry sector are data, and every other option is static."""
+    cls = dataclass(frozen=True, slots=True)(cls)
+    data = ["perms", "weights"]
+    options = [f.name for f in fields(cls) if f.name not in data]
+    return jax.tree_util.register_dataclass(cls, data_fields=data, meta_fields=options)
+
+
+@_solver
 class GaussianSumMinimizer(AbstractMinimizer):
     """Options shared by the `GaussianSum` minimizers. Each subclass names its `strategy`."""
 
@@ -736,12 +639,7 @@ class GaussianSumMinimizer(AbstractMinimizer):
     def minimize_state(self, H: Any, init: GaussianSum) -> SolveResult:
         """Minimize the energy of `init`, projected on the symmetry sector of `perms` when given."""
         options = {f.name: getattr(self, f.name) for f in fields(self)}
-        perms, weights, spin_flip = (options.pop(name) for name in ("perms", "weights", "spin_flip"))
-        if perms is None:
-            return minimize_gaussian_sum(H, init, strategy=self.strategy, **options)
-        return minimize_projected_gaussian_sum(
-            H, init, perms, weights=weights, spin_flip=spin_flip, strategy=self.strategy, **options
-        )
+        return minimize_gaussian_sum(H, init, strategy=self.strategy, **options)
 
     def minimize(self, problem: ManifoldProblem, x0: Any) -> SolveResult:
         name = type(self).__name__
@@ -751,14 +649,14 @@ class GaussianSumMinimizer(AbstractMinimizer):
         )
 
 
-@dataclass(frozen=True, slots=True)
+@_solver
 class VarPro(GaussianSumMinimizer):
     """Golub–Pereyra Variable Projection minimizer for `GaussianSum` states."""
 
     strategy: ClassVar[str] = "varpro"
 
 
-@dataclass(frozen=True, slots=True)
+@_solver
 class GreedyFED(GaussianSumMinimizer):
     """Incremental $O(M N^3)$ greedy branch-growth minimizer for `GaussianSum` states."""
 
@@ -768,7 +666,7 @@ class GreedyFED(GaussianSumMinimizer):
     seed: int = 0
 
 
-@dataclass(frozen=True, slots=True)
+@_solver
 class BoutinBauer(GaussianSumMinimizer):
     """Amplitude-preconditioned orthogonal imaginary-time rank-growth LCGS minimizer."""
 
@@ -788,7 +686,6 @@ __all__ = [
     "border_hermitian",
     "minimize_gaussian_mixture",
     "minimize_gaussian_sum",
-    "minimize_projected_gaussian_sum",
     "negative_root_gain",
     "perturb_sites",
     "rayleigh_ritz_energy",

@@ -381,6 +381,8 @@ def test_superposition_and_mixture_minimizers_descend_through_minimize():
         minimizers.GreedyFED(tol=1e-6, max_steps=40, lr=0.1, target_branches=2),
         minimizers.BoutinBauer(tol=1e-6, max_steps=40, lr=0.1, target_branches=2, grow_every=15),
     )
+    perms, momenta = ng.lattice.translation_perms(lat), jnp.pi * jnp.array([0.5, 1.0])
+    projections = jnp.exp(1j * jnp.outer(momenta, jnp.arange(4))) / 4
 
     @jax.jit
     def solve(key):
@@ -390,21 +392,29 @@ def test_superposition_and_mixture_minimizers_descend_through_minimize():
         mixture = vqs.GaussianMixture.from_weights(jnp.array([0.6, 0.4]), branches)
         results = [minimizers.minimize(H, ket, solver=solver) for solver in solvers]
         relaxed = minimizers.minimize(H, mixture, solver="lbfgs", T=T, tol=1e-6, max_steps=60)
+
+        def projected_energy(weights):
+            solver = minimizers.VarPro(tol=1e-6, max_steps=40, lr=0.1, perms=perms, weights=weights)
+            return minimizers.minimize(H, ket, solver=solver).objective
+
         return (
             results,
             [res.value.expect(H) for res in results],
+            jax.vmap(projected_energy)(projections),
             mixture.expect(H) - T * mixture.entropy(),
             relaxed,
             relaxed.value.expect(H),
             relaxed.value.entropy(),
         )
 
-    results, energies, F_start, relaxed, E, S = solve(jax.random.PRNGKey(9))
+    results, energies, E_projected, F_start, relaxed, E, S = solve(jax.random.PRNGKey(9))
+    exact = 0.5 * (1.0 - 17.0**0.5)  # t = V = 1 on four sites
     for res, energy in zip(results, energies, strict=True):
         assert isinstance(res, minimizers.SolveResult)
-        # t = V = 1 on four sites: E = (1 - sqrt(17)) / 2.
-        assert_allclose([res.objective, energy], 0.5 * (1.0 - 17.0**0.5), atol=1e-8)
+        assert_allclose([res.objective, energy], exact, atol=1e-8)
         assert res.value.n_branches == 2
+    # Momentum 0 has one state of energy V, momentum π another one, and the ground states have the momenta ±π/2.
+    assert_allclose(E_projected, [exact, 1.0], atol=1e-8)
     assert isinstance(relaxed, minimizers.SolveResult)
     assert relaxed.objective < F_start - 1e-3
     assert_allclose(relaxed.objective, E - T * S, atol=1e-12)

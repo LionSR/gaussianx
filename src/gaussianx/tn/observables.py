@@ -20,7 +20,7 @@ The correlators below are operator tables of a `LocalSite` evaluated by it:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import math
 from typing import Any
 
@@ -48,55 +48,32 @@ _PAIR_BLOCK_BYTES = 1 << 28
 _FERMION_FLAVORS = {"spinful_fermion": ("_dn", "_up"), "spinless_fermion": ("",)}
 
 
+def _site_arrays(network: Any, axes: Callable[[int, str | None, str | None], tuple]) -> list[np.ndarray]:
+    """Tensors of an open chain with the indices `axes(site, left bond, right bond)`. A missing bond has length 1."""
+    arrays = []
+    for site in range(network.L):
+        bonds = (network.bond(site, other) if 0 <= other < network.L else None for other in (site - 1, site + 1))
+        inds = axes(site, *bonds)
+        data = network[site].transpose(*(ind for ind in inds if ind is not None)).data
+        arrays.append(np.expand_dims(np.asarray(data), [axis for axis, ind in enumerate(inds) if ind is None]))
+    return arrays
+
+
 def extract_mps_arrays(mps: Any, *, normalize: bool = False) -> list[np.ndarray]:
     """Extract `quimb` MPS site tensors in canonical `(chi_L, d_p, chi_R)` axis order without mutating `mps`.
 
     With `normalize`, the state is normalized and its orthogonality center moved to site 0.
     """
-    mps_c = mps.copy()
-    N = mps_c.L
     if normalize:
-        mps_c.canonicalize(0, inplace=True)
-        mps_c.normalize(insert=0)
-
-    arrays: list[np.ndarray] = []
-    for p in range(N):
-        t = mps_c[p]
-        phys = mps_c.site_ind(p)
-        left = next(iter(set(mps_c[p - 1].inds) & set(t.inds))) if p > 0 else None
-        right = next(iter(set(t.inds) & set(mps_c[p + 1].inds))) if p < N - 1 else None
-        perm = [ind for ind in (left, phys, right) if ind is not None]
-        arr = np.asarray(t.transpose(*perm).data)
-        if N == 1:
-            arr = arr[None, :, None]
-        elif p == 0:
-            arr = arr[None, :, :]
-        elif p == N - 1:
-            arr = arr[:, :, None]
-        arrays.append(arr)
-    return arrays
+        mps = mps.copy()
+        mps.canonicalize(0, inplace=True)
+        mps.normalize(insert=0)
+    return _site_arrays(mps, lambda site, left, right: (left, mps.site_ind(site), right))
 
 
 def extract_mpo_arrays(mpo: Any) -> list[np.ndarray]:
     """Extract `quimb` MPO site tensors in canonical `(D_L, D_R, d_upper, d_lower)` = `(l, r, row, col)` order."""
-    N = mpo.L
-    arrays: list[np.ndarray] = []
-    for p in range(N):
-        t = mpo[p]
-        u_ind = mpo.upper_ind(p)
-        l_ind = mpo.lower_ind(p)
-        left = next(iter(set(mpo[p - 1].inds) & set(t.inds))) if p > 0 else None
-        right = next(iter(set(t.inds) & set(mpo[p + 1].inds))) if p < N - 1 else None
-        perm = [ind for ind in (left, right, u_ind, l_ind) if ind is not None]
-        arr = np.asarray(t.transpose(*perm).data)
-        if N == 1:
-            arr = arr[None, None, :, :]
-        elif p == 0:
-            arr = arr[None, :, :, :]
-        elif p == N - 1:
-            arr = arr[:, None, :, :]
-        arrays.append(arr)
-    return arrays
+    return _site_arrays(mpo, lambda site, left, right: (left, right, mpo.upper_ind(site), mpo.lower_ind(site)))
 
 
 def _as_matrix(op: Any) -> np.ndarray:

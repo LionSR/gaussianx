@@ -297,34 +297,21 @@ def slogpf(A: Array) -> tuple[Array, Array]:
 # ---------------------------------------------------------------------------
 
 
-@jax.custom_jvp
-def _det_inv_from_precomp(M: Array, det_val: Array, M_inv: Array) -> tuple[Array, Array]:
-    return det_val, M_inv
+@functools.partial(jax.custom_jvp, nondiff_argnums=(0,))
+def _with_inverse(power: float, A: Array, value: Array, inverse: Array) -> tuple[Array, Array]:
+    r"""Return `value` $\propto(\det A)^{\mathrm{power}}$ and `inverse` $=A^{-1}$ with their derivatives in `A`.
+
+    The power is 1 for a determinant and 1/2 for a Pfaffian.
+    """
+    return value, inverse
 
 
-@_det_inv_from_precomp.defjvp
-def _det_inv_from_precomp_jvp(primals, tangents):
-    M, det_val, M_inv = primals
-    dM, _, _ = tangents
-    val, inv = _det_inv_from_precomp(M, det_val, M_inv)
-    dval = val * jnp.sum(inv.mT * dM, axis=(-2, -1))
-    dinv = -(inv @ dM @ inv)
-    return (val, inv), (dval, dinv)
-
-
-@jax.custom_jvp
-def _pf_inv_from_precomp(A: Array, pf_val: Array, A_inv: Array) -> tuple[Array, Array]:
-    return pf_val, A_inv
-
-
-@_pf_inv_from_precomp.defjvp
-def _pf_inv_from_precomp_jvp(primals, tangents):
-    A, pf_val, A_inv = primals
-    dA, _, _ = tangents
-    val, inv = _pf_inv_from_precomp(A, pf_val, A_inv)
-    dval = 0.5 * val * jnp.sum(inv.mT * dA, axis=(-2, -1))
-    dinv = -(inv @ dA @ inv)
-    return (val, inv), (dval, dinv)
+@_with_inverse.defjvp
+def _with_inverse_jvp(power, primals, tangents):
+    value, inverse = _with_inverse(power, *primals)
+    dA = tangents[0]
+    dvalue = power * value * jnp.sum(inverse.mT * dA, axis=(-2, -1))
+    return (value, inverse), (dvalue, -(inverse @ dA @ inverse))
 
 
 def _offdiag_sign(m: int) -> float:
@@ -366,7 +353,7 @@ def _invert(M: Array, skew: bool, offdiag: bool = False) -> tuple[Array, Array]:
 
 def _differentiable(M: Array, value: Array, inverse: Array, skew: bool) -> tuple[Array, Array]:
     """The output of `_invert` as functions of `M`, with derivatives of every order."""
-    return (_pf_inv_from_precomp if skew else _det_inv_from_precomp)(M, value, inverse)
+    return _with_inverse(0.5 if skew else 1.0, M, value, inverse)
 
 
 def _row_norm(M: Array) -> Array:

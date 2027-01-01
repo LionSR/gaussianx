@@ -1,35 +1,25 @@
-r"""Optional QuSpin exact diagonalization bridge (`gaussianx[quspin]` $\times$ `quspin`).
+r"""Exact diagonalization with QuSpin (`gaussianx[quspin]`).
 
-Provides:
+- `operator_sum_to_quspin_spec` translates a gaussianx operator into QuSpin's static list, without importing QuSpin.
+- `build_quspin_basis`, `to_quspin_hamiltonian` and `quspin_ground_state` construct bases with symmetries,
+  matrices and their lowest states.
+- `QuSpinEDBackend` implements the `MatterBackend` protocol for the effective Hubbard Hamiltonian of electrons
+  dressed by phonons, in the full space of fixed $(N_\downarrow, N_\uparrow)$ or in the sectors that
+  `gaussianx.ed.symmetry.plan` returns.
 
-- `operator_sum_to_quspin_static` & `operator_sum_to_quspin_spec`: pure-Python/NumPy
-  builders converting `OperatorSum`, `OperatorWord`, `Hubbard`, `QuadraticFermion`,
-  `SpinHamiltonian`, `EffectiveHubbardHamiltonian`, and `Schwinger1D` into exact
-  QuSpin static operator lists (`[["+-|", ...], ["|+-", ...], ["n|n", ...]]`,
-  `[["+-", ...], ["nn", ...]]`, or `[["zz", ...], ["x", ...]]`) with exact fermionic
-  anticommutation signs matching `gaussianx.fock`, without importing `quspin`.
-- `build_quspin_basis`, `to_quspin_hamiltonian`, and `quspin_ground_state`: lazy
-  QuSpin constructors supporting `spinful_fermion_basis_general`,
-  `spinless_fermion_basis_general`, and `spin_basis_general` with optional
-  momentum (`kblock`), parity (`pblock`), spin-inversion (`zblock`), or general
-  symmetry `blocks`.
-- `QuSpinEDBackend` & `QuSpinEDConfig`: exact implementation of gaussianx's
-  `MatterBackend` protocol, with QuSpin bases and matrices and SciPy's eigensolver, in the
-  full space of fixed $(N_\downarrow, N_\uparrow)$ or in the sectors returned by
-  `gaussianx.ed.symmetry.plan`.
-
-All `quspin` imports are strictly deferred to call sites so importing `gaussianx`
-or `gaussianx.ed` never loads optional dependencies.
+QuSpin is imported by the functions that need it, so `import gaussianx.ed` works without it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import math
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from functools import cached_property
-from itertools import product as cartesian_product
+from fractions import Fraction
+from functools import cache, cached_property
+from itertools import product
 from typing import Any, NamedTuple
 
 import jax
@@ -47,9 +37,6 @@ from ..vqs.matter_backend import (
     SparseTerms,
 )
 from ..operator.normal_form import (
-    PAULI_X,
-    PAULI_Y,
-    PAULI_Z,
     FermionCanonical,
     SpinCanonical,
     local_spin_matrices,
@@ -63,7 +50,7 @@ from .sectors import SymmetrySector, _ground_state_is_singlet, _sector_couplings
 
 
 def _require_quspin():
-    """Lazily import `quspin.basis` and `quspin.operators`, raising an install instruction when absent."""
+    """Import `quspin`, `quspin.basis` and `quspin.operators`, or say how to install them."""
     try:
         import quspin
         from quspin import basis as qs_basis
@@ -76,392 +63,145 @@ def _require_quspin():
     return quspin, qs_basis, qs_operators
 
 
-def _format_quspin_spin(spin: float) -> str:
-    """Format half-integer spin `S` into QuSpin's string representation (`'1/2'`, `'1'`, `'3/2'`, ...)."""
-    two_s = round(2.0 * float(spin))
-    if two_s < 1 or abs(2.0 * float(spin) - two_s) > 1e-9:
-        raise ValueError(f"QuSpin spin must be a positive half-integer, got {spin}.")
-    if two_s % 2 == 0:
-        return str(two_s // 2)
-    return f"{two_s}/2"
-
-
-def _spinful_partition_op(
-    ops_gx: Sequence[tuple[int, str]],
-    n_sites: int,
-    coeff: complex,
-) -> tuple[str, list[Any]]:
-    r"""Partition ordered elementary fermion ops into QuSpin `up|dn` order with exact anticommutation sign.
-
-    Each element of `ops_gx` is `(mode, char)` with `char in {'+', '-'}` and
-    `mode < n_sites` for spin-down ($\downarrow$), `mode >= n_sites` for spin-up ($\uparrow$).
-    Moving every $\uparrow$ operator left of every $\downarrow$ operator while preserving
-    relative order within each spin species incurs exact sign $(-1)^{\#\text{inversions}}$.
-    """
-    n_inv = 0
-    k = len(ops_gx)
-    for a in range(k):
-        if ops_gx[a][0] < n_sites:
-            for b in range(a + 1, k):
-                if ops_gx[b][0] >= n_sites:
-                    n_inv += 1
-    sgn = -1.0 if (n_inv % 2) else 1.0
-    up_chars: list[str] = []
-    dn_chars: list[str] = []
-    up_sites: list[int] = []
-    dn_sites: list[int] = []
-    for mode, ch in ops_gx:
-        if mode >= n_sites:
-            up_chars.append(ch)
-            up_sites.append(int(mode - n_sites))
-        else:
-            dn_chars.append(ch)
-            dn_sites.append(int(mode))
-    opstr = f"{''.join(up_chars)}|{''.join(dn_chars)}"
-    row: list[Any] = [to_scalar(sgn * complex(coeff)), *up_sites, *dn_sites]
-    return opstr, row
-
-
-def _merge_buckets(
-    buckets: dict[str, dict[tuple[int, ...], complex]],
-    opstr: str,
-    sites: tuple[int, ...],
-    coeff: complex,
-    tol: float,
-) -> None:
-    if abs(coeff) <= tol:
-        return
-    sub = buckets.setdefault(opstr, {})
-    new_val = sub.get(sites, 0.0j) + complex(coeff)
-    if abs(new_val) <= tol:
-        sub.pop(sites, None)
-        if not sub:
-            buckets.pop(opstr, None)
-    else:
-        sub[sites] = new_val
-
-
-def _buckets_to_static(
-    buckets: dict[str, dict[tuple[int, ...], complex]],
-) -> list[list[Any]]:
-    static: list[list[Any]] = []
-    for opstr in sorted(buckets):
-        rows: list[list[Any]] = []
-        for sites, val in sorted(buckets[opstr].items()):
-            rows.append([to_scalar(val), *sites])
-        if rows:
-            static.append([opstr, rows])
-    return static
-
-
-def _fermion_canonical_to_static(canon: FermionCanonical, tol: float) -> list[list[Any]]:
-    buckets: dict[str, dict[tuple[int, ...], complex]] = {}
-
-    if not canon.spinful:
-        if abs(canon.constant) > tol:
-            _merge_buckets(buckets, "I", (0,), complex(canon.constant), tol)
-        for i, j, coeff in canon.one_body:
-            if i == j:
-                _merge_buckets(buckets, "n", (i,), complex(coeff), tol)
-            else:
-                _merge_buckets(buckets, "+-", (i, j), complex(coeff), tol)
-        for i, j, coeff in canon.pair_create:
-            _merge_buckets(buckets, "++", (i, j), complex(coeff), tol)
-        for i, j, coeff in canon.pair_annihilate:
-            _merge_buckets(buckets, "--", (i, j), complex(coeff), tol)
-        for i, j, coeff in canon.density_density:
-            _merge_buckets(buckets, "nn", (i, j), complex(coeff), tol)
-        for a, b, c, d, coeff in canon.bilinear_products:
-            _merge_buckets(buckets, "+-+-", (a, b, c, d), complex(coeff), tol)
-        for a, b, c, d, coeff in canon.two_body_normal:
-            _merge_buckets(buckets, "++--", (a, b, c, d), complex(coeff), tol)
-        return _buckets_to_static(buckets)
-
-    L = canon.n_sites
-    if abs(canon.constant) > tol:
-        _merge_buckets(buckets, "I|", (0,), complex(canon.constant), tol)
-
-    for i, j, coeff in canon.one_body:
-        if i == j:
-            if i >= L:
-                _merge_buckets(buckets, "n|", (i - L,), complex(coeff), tol)
-            else:
-                _merge_buckets(buckets, "|n", (i,), complex(coeff), tol)
-        else:
-            opstr, row = _spinful_partition_op([(i, "+"), (j, "-")], L, complex(coeff))
-            _merge_buckets(buckets, opstr, tuple(row[1:]), complex(row[0]), tol)
-
-    for i, j, coeff in canon.pair_create:
-        opstr, row = _spinful_partition_op([(i, "+"), (j, "+")], L, complex(coeff))
-        _merge_buckets(buckets, opstr, tuple(row[1:]), complex(row[0]), tol)
-
-    for i, j, coeff in canon.pair_annihilate:
-        opstr, row = _spinful_partition_op([(i, "-"), (j, "-")], L, complex(coeff))
-        _merge_buckets(buckets, opstr, tuple(row[1:]), complex(row[0]), tol)
-
-    for i, j, coeff in canon.density_density:
-        if i < L and j < L:
-            _merge_buckets(buckets, "|nn", (i, j), complex(coeff), tol)
-        elif i >= L and j >= L:
-            _merge_buckets(buckets, "nn|", (i - L, j - L), complex(coeff), tol)
-        elif i < L <= j:
-            # n_{i,dn} n_{j-L,up} = n_{j-L,up} n_{i,dn} (bosonic even operators commute)
-            _merge_buckets(buckets, "n|n", (j - L, i), complex(coeff), tol)
-        else:
-            _merge_buckets(buckets, "n|n", (i - L, j), complex(coeff), tol)
-
-    for a, b, c, d, coeff in canon.bilinear_products:
-        opstr, row = _spinful_partition_op(
-            [(a, "+"), (b, "-"), (c, "+"), (d, "-")], L, complex(coeff)
-        )
-        _merge_buckets(buckets, opstr, tuple(row[1:]), complex(row[0]), tol)
-
-    for a, b, c, d, coeff in canon.two_body_normal:
-        opstr, row = _spinful_partition_op(
-            [(a, "+"), (b, "+"), (c, "-"), (d, "-")], L, complex(coeff)
-        )
-        _merge_buckets(buckets, opstr, tuple(row[1:]), complex(row[0]), tol)
-
-    return _buckets_to_static(buckets)
-
-
-def _decompose_local_spin_matrix(
-    mat: np.ndarray,
-    *,
-    spin: float,
-    pauli: bool,
-    tol: float,
-) -> list[tuple[str, complex]]:
-    """Decompose a single-site `(d, d)` matrix into QuSpin spin operator labels (`I`, `x/y/z` or `+/- /z`)."""
-    d = int(mat.shape[0])
-    if d == 2 and abs(spin - 0.5) < 1e-9:
-        c_i = 0.5 * complex(np.trace(mat))
-        scale = 1.0 if pauli else 2.0
-        c_x = 0.5 * complex(np.trace(mat @ PAULI_X)) * scale
-        c_y = 0.5 * complex(np.trace(mat @ PAULI_Y)) * scale
-        c_z = 0.5 * complex(np.trace(mat @ PAULI_Z)) * scale
-        comps = [("I", c_i), ("x", c_x), ("y", c_y), ("z", c_z)]
-        return [(lbl, val) for lbl, val in comps if abs(val) > tol]
-
-    # Higher spin S > 1/2: QuSpin uses pauli=False and {"I", "+", "-", "z"}
-    sx, sy, sz = local_spin_matrices(spin, pauli=False)
-    sp = sx + 1.0j * sy
-    sm = sx - 1.0j * sy
-    eye_d = np.eye(d, dtype=np.complex128)
-    basis_ops = [("I", eye_d), ("+", sp), ("-", sm), ("z", sz)]
-    recon = np.zeros_like(mat, dtype=np.complex128)
-    out: list[tuple[str, complex]] = []
-    for lbl, op_m in basis_ops:
-        denom = float(np.real(np.sum(op_m.conj() * op_m)))
-        coeff = complex(np.sum(op_m.conj() * mat)) / denom
-        recon = recon + coeff * op_m
-        if abs(coeff) > tol:
-            out.append((lbl, coeff))
-    norm_m = float(np.linalg.norm(mat))
-    if norm_m > tol and float(np.linalg.norm(mat - recon)) > 1e-10 * norm_m:
-        raise ValueError(
-            f"Spin-{spin} local_product matrix does not lie in span{{I, S+, S-, Sz}} for QuSpin; "
-            "use gaussianx.fock for arbitrary local spin-S matrices."
-        )
-    return out
-
-
-def _spin_canonical_to_static(canon: SpinCanonical, tol: float) -> tuple[list[list[Any]], bool]:
-    """Convert `SpinCanonical` into `(static, effective_pauli)`."""
-    buckets: dict[str, dict[tuple[int, ...], complex]] = {}
-    eff_pauli = canon.pauli if abs(canon.spin - 0.5) < 1e-9 else False
-
-    if abs(canon.constant) > tol:
-        _merge_buckets(buckets, "I", (0,), complex(canon.constant), tol)
-
-    if canon.h_field is not None and canon.j_coupling is not None:
-        N = canon.n_sites
-        h_f = canon.h_field
-        J_c = canon.j_coupling
-        if abs(canon.spin - 0.5) < 1e-9:
-            axes = ("x", "y", "z")
-            for i in range(N):
-                for a in range(3):
-                    _merge_buckets(buckets, axes[a], (i,), -complex(h_f[i, a]), tol)
-            for i in range(N):
-                for j in range(i + 1, N):
-                    for a in range(3):
-                        for b in range(3):
-                            _merge_buckets(
-                                buckets, axes[a] + axes[b], (i, j), -complex(J_c[i, j, a, b]), tol
-                            )
-            return _buckets_to_static(buckets), eff_pauli
-
-        # Higher spin S > 1/2: expand S^x, S^y, S^z into ("+", "-", "z") with pauli=False
-        s_fac = 2.0 if canon.pauli else 1.0
-        axis_expansions = (
-            (("+", 0.5 * s_fac), ("-", 0.5 * s_fac)),
-            (("+", -0.5j * s_fac), ("-", 0.5j * s_fac)),
-            (("z", 1.0 * s_fac),),
-        )
-        for i in range(N):
-            for a in range(3):
-                c1 = -complex(h_f[i, a])
-                if abs(c1) <= tol:
-                    continue
-                for lbl, w in axis_expansions[a]:
-                    _merge_buckets(buckets, lbl, (i,), c1 * w, tol)
-        for i in range(N):
-            for j in range(i + 1, N):
-                for a in range(3):
-                    for b in range(3):
-                        c2 = -complex(J_c[i, j, a, b])
-                        if abs(c2) <= tol:
-                            continue
-                        for la, wa in axis_expansions[a]:
-                            for lb, wb in axis_expansions[b]:
-                                _merge_buckets(buckets, la + lb, (i, j), c2 * wa * wb, tol)
-        return _buckets_to_static(buckets), False
-
-    assert canon.factor_terms is not None
-    for sites, mats, coeff in canon.factor_terms:
-        decomps = [
-            _decompose_local_spin_matrix(m, spin=canon.spin, pauli=eff_pauli, tol=tol)
-            for m in mats
-        ]
-        if any(not d for d in decomps):
-            continue
-        for combo in cartesian_product(*decomps):
-            prod_c = complex(coeff)
-            active_chars: list[str] = []
-            active_sites: list[int] = []
-            for s_idx, (lbl, w) in zip(sites, combo, strict=True):
-                prod_c *= w
-                if lbl != "I":
-                    active_chars.append(lbl)
-                    active_sites.append(int(s_idx))
-            if abs(prod_c) <= tol:
-                continue
-            if not active_chars:
-                _merge_buckets(buckets, "I", (0,), prod_c, tol)
-            else:
-                _merge_buckets(buckets, "".join(active_chars), tuple(active_sites), prod_c, tol)
-
-    return _buckets_to_static(buckets), eff_pauli
-
-
-def _static_needs_complex(static: Sequence[Sequence[Any]]) -> bool:
-    for opstr, rows in static:
-        # A product with an odd number of S^y factors is imaginary in the z basis.
-        if opstr.count("y") % 2:
-            return True
-        for row in rows:
-            if isinstance(row[0], complex) and abs(row[0].imag) > 1e-15:
-                return True
-    return False
-
-
-def _normalize_quspin_blocks(
-    n_sites: int,
-    *,
-    kblock: int | tuple[Any, int] | None = None,
-    pblock: int | tuple[Any, int] | None = None,
-    zblock: int | tuple[Any, int] | None = None,
-    blocks: Mapping[str, tuple[Any, int]] | None = None,
-) -> dict[str, tuple[np.ndarray, int]]:
-    """Normalize symmetry block kwargs for QuSpin `*_basis_general` constructors.
-
-    Accepts either explicit `(permutation_map, sector)` tuples or convenient 1D integer
-    shorthands:
-
-    - `kblock=k` -> 1D cyclic translation `T = (arange(N) + 1) % N`, sector `k`.
-    - `pblock` in `{0, 1}` (even) or `-1` (odd) -> 1D reflection `P = arange(N)[::-1]`, sector `0` or `1`.
-    - `zblock` in `{0, 1}` (even) or `-1` (odd) -> spin inversion `Z = -(arange(N) + 1)`, sector `0` or `1`.
-    """
-    out: dict[str, tuple[np.ndarray, int]] = {}
-    if blocks is not None:
-        for name, val in blocks.items():
-            if not (isinstance(val, tuple) and len(val) == 2):
-                raise ValueError(
-                    f"Symmetry block {name!r} must be a (map_array, sector_int) 2-tuple, got {val!r}."
-                )
-            out[str(name)] = (np.asarray(val[0], dtype=np.int64), int(val[1]))
-
-    if kblock is not None:
-        if isinstance(kblock, tuple):
-            if len(kblock) != 2:
-                raise ValueError(f"kblock tuple must be (T_map, k_sector), got {kblock!r}.")
-            out["kblock"] = (np.asarray(kblock[0], dtype=np.int64), int(kblock[1]))
-        else:
-            T = (np.arange(n_sites, dtype=np.int64) + 1) % n_sites
-            out["kblock"] = (T, int(kblock))
-
-    if pblock is not None:
-        if isinstance(pblock, tuple):
-            if len(pblock) != 2:
-                raise ValueError(f"pblock tuple must be (P_map, p_sector), got {pblock!r}.")
-            out["pblock"] = (np.asarray(pblock[0], dtype=np.int64), int(pblock[1]))
-        else:
-            p_int = int(pblock)
-            if p_int in (0, 1):
-                sector = 0
-            elif p_int == -1:
-                sector = 1
-            else:
-                raise ValueError(
-                    f"Integer pblock shorthand expects 0/+1 (even) or -1 (odd), got {pblock!r}; "
-                    "pass a (P_map, sector) tuple for general parity blocks."
-                )
-            P = np.arange(n_sites, dtype=np.int64)[::-1]
-            out["pblock"] = (P, sector)
-
-    if zblock is not None:
-        if isinstance(zblock, tuple):
-            if len(zblock) != 2:
-                raise ValueError(f"zblock tuple must be (Z_map, z_sector), got {zblock!r}.")
-            out["zblock"] = (np.asarray(zblock[0], dtype=np.int64), int(zblock[1]))
-        else:
-            z_int = int(zblock)
-            if z_int in (0, 1):
-                sector = 0
-            elif z_int == -1:
-                sector = 1
-            else:
-                raise ValueError(
-                    f"Integer zblock shorthand expects 0/+1 (even) or -1 (odd), got {zblock!r}; "
-                    "pass a (Z_map, sector) tuple for general spin-inversion blocks."
-                )
-            Z = -(np.arange(n_sites, dtype=np.int64) + 1)
-            out["zblock"] = (Z, sector)
-
-    return out
+# ---------------------------------------------------------------------------
+# Operators
+# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class QuSpinOperatorSpec:
-    """Pure-Python QuSpin static-list specification with basis metadata.
+    """An operator as QuSpin reads it, with the space on which it acts.
 
     Attributes
     ----------
     kind : {"fermion", "spin"}
-        Hilbert-space family.
+        What occupies the sites.
     n_sites : int
-        Number of lattice sites (`n_modes // 2` for spinful fermions).
-    n_modes : int
-        Total number of fermionic spin-orbitals or spin sites.
-    spinful : bool
-        Whether the fermionic static list uses QuSpin's `up|dn` pipe syntax.
-    spin : float or None
-        Spin quantum number $S$ for spin operators (`None` for fermions).
-    pauli : bool
-        Whether spin-1/2 strings `"x"`, `"y"`, `"z"` use Pauli matrices (`True`) or
-        spin-$S$ matrices (`False`).
+        Number of lattice sites.
     static : list[list]
-        Standard QuSpin static operator list `[[opstr, [[coeff, i, ...], ...]], ...]`.
+        QuSpin's static list `[[opstr, [[coeff, i, ...], ...]], ...]`.
+    spinful : bool
+        Whether the fermions have a spin. Operator strings then have the form `up|down`.
+    spin : float or None
+        Length $S$ of the spins, `None` for fermions.
+    pauli : bool
+        Whether `x`, `y` and `z` are Pauli matrices. Otherwise they are the components of the spin.
     """
 
     kind: str
     n_sites: int
-    n_modes: int
-    spinful: bool
-    spin: float | None
-    pauli: bool
     static: list[list[Any]]
+    spinful: bool = False
+    spin: float | None = None
+    pauli: bool = False
+
+    @property
+    def n_modes(self) -> int:
+        """Number of spin orbitals of fermions, or number of spins."""
+        return self.n_sites * (1 + self.spinful)
+
+
+# An operator string, its sites or modes, and a coefficient.
+type _Term = tuple[str, tuple[int, ...], complex]
+
+
+def _static_list(terms: Iterable[_Term], tol: float) -> list[list[Any]]:
+    """Add the coefficients of equal products, and group those above `tol` by operator string."""
+    total: dict[tuple[str, tuple[int, ...]], complex] = {}
+    for opstr, sites, coeff in terms:
+        total[opstr, sites] = total.get((opstr, sites), 0.0) + coeff
+    static: dict[str, list[list[Any]]] = {}
+    for opstr, sites in sorted(total):
+        if abs(total[opstr, sites]) > tol:
+            static.setdefault(opstr, []).append([to_scalar(total[opstr, sites]), *sites])
+    return [[opstr, rows] for opstr, rows in static.items()]
+
+
+def _up_before_down(opstr: str, modes: tuple[int, ...], coeff: complex, n_sites: int) -> _Term:
+    """Order a product on spin orbitals, of which the first `n_sites` have spin down, as `up|down`.
+
+    Operators of equal spin keep their order. Each exchange of two operators `+` or `-` changes the sign.
+    """
+    up = [k for k, mode in enumerate(modes) if mode >= n_sites]
+    down = [k for k, mode in enumerate(modes) if mode < n_sites]
+    exchanges = sum(d < u and "n" not in (opstr[d], opstr[u]) for d in down for u in up)
+    ordered = "|".join("".join(opstr[k] for k in spin) for spin in (up, down))
+    return ordered, tuple(modes[k] % n_sites for k in up + down), (-1) ** exchanges * coeff
+
+
+def _fermion_static(canon: FermionCanonical, tol: float) -> list[list[Any]]:
+    """Return the static list of a fermionic operator."""
+    # With spin, the constant starts on the first mode with spin up, which `_up_before_down` turns into `I|`.
+    terms: list[_Term] = [("I", (canon.n_sites if canon.spinful else 0,), canon.constant)]
+    terms += [("n", (i,), coeff) if i == j else ("+-", (i, j), coeff) for i, j, coeff in canon.one_body]
+    tables = {
+        "++": canon.pair_create,
+        "--": canon.pair_annihilate,
+        "nn": canon.density_density,
+        "+-+-": canon.bilinear_products,
+        "++--": canon.two_body_normal,
+    }
+    terms += [(opstr, tuple(modes), coeff) for opstr, rows in tables.items() for *modes, coeff in rows]
+    if canon.spinful:
+        terms = [_up_before_down(*term, canon.n_sites) for term in terms]
+    return _static_list(terms, tol)
+
+
+def _spin_static(canon: SpinCanonical, tol: float) -> tuple[list[list[Any]], bool]:
+    """Return the static list of a spin operator, and whether its `x`, `y` and `z` are Pauli matrices."""
+    half = abs(canon.spin - 0.5) < 1e-9
+    pauli = canon.pauli and half
+    X, Y, Z = local_spin_matrices(canon.spin, pauli=pauli)
+    # QuSpin has `x` and `y` for spin 1/2 only.
+    names = {"x": X, "y": Y, "z": Z} if half else {"+": X + 1j * Y, "-": X - 1j * Y, "z": Z}
+    names["I"] = np.eye(len(Z))
+
+    @cache  # many terms share a few matrices
+    def expand(data: bytes) -> list[tuple[str, complex]]:
+        matrix = np.frombuffer(data, dtype=complex).reshape(Z.shape)
+        weights = {name: np.vdot(op, matrix) / np.vdot(op, op).real for name, op in names.items()}
+        rest = matrix - sum(weights[name] * op for name, op in names.items())
+        if np.linalg.norm(rest) > 1e-10 * np.linalg.norm(matrix):
+            raise ValueError(
+                f"A local_product matrix for spin {canon.spin} is not a sum of 1, S+, S- and Sz, "
+                "which are all that QuSpin has; use gaussianx.fock."
+            )
+        return [(name, weight) for name, weight in weights.items() if abs(weight) > tol]
+
+    terms: list[_Term] = [("I", (0,), canon.constant)]
+    for sites, matrices, coeff in canon.factor_terms:
+        for choice in product(*(expand(matrix.tobytes()) for matrix in matrices)):
+            acting = [(name, site) for (name, _), site in zip(choice, sites, strict=True) if name != "I"]
+            opstr = "".join(name for name, _ in acting) or "I"
+            weight = coeff * math.prod(w for _, w in choice)
+            terms.append((opstr, tuple(site for _, site in acting) or (0,), weight))
+    return _static_list(terms, tol), pauli
+
+
+def operator_sum_to_quspin_spec(
+    op: Any,
+    *,
+    spinful: bool | None = None,
+    n_modes: int | None = None,
+    n_sites: int | None = None,
+    spin: float | None = None,
+    pauli: bool | None = None,
+    tol: float = 1e-14,
+) -> QuSpinOperatorSpec:
+    r"""Translate a gaussianx operator into QuSpin's static list, without importing QuSpin.
+
+    `op` is an `OperatorSum`, `OperatorWord`, `Hubbard`, `QuadraticFermion`, `SpinHamiltonian`,
+    `Schwinger1D`, or an `EffectiveHubbardHamiltonian` with `peierls_omega == 0`. For fermions with
+    spin, the order of the modes changes from down before up to QuSpin's `up|down` (`"+-|"`,
+    `"n|n"`, `"+|+"`, ...).
+    """
+    if classify_operator(op) == "fermion":
+        canon = canonicalize_fermion(op, spinful=spinful, n_modes=n_modes, n_sites=n_sites, tol=tol)
+        static = _fermion_static(canon, tol)
+        return QuSpinOperatorSpec(kind="fermion", n_sites=canon.n_sites, static=static, spinful=canon.spinful)
+    canon = canonicalize_spin(op, n_sites=n_sites, spin=spin, pauli=pauli, tol=tol)
+    static, pauli = _spin_static(canon, tol)
+    return QuSpinOperatorSpec(kind="spin", n_sites=canon.n_sites, static=static, spin=canon.spin, pauli=pauli)
 
 
 def quspin_eta_squared(
@@ -522,93 +262,48 @@ def quspin_eta_squared(
             for i, x in enumerate(signs) for j, y in enumerate(signs)
         ),
     )
-    return QuSpinOperatorSpec(
-        kind="fermion", n_sites=L, n_modes=2 * L, spinful=True, spin=None, pauli=False,
-        static=_fermion_canonical_to_static(canon, tol=0.0),
-    )
+    return QuSpinOperatorSpec(kind="fermion", n_sites=L, static=_fermion_static(canon, tol=0.0), spinful=True)
 
 
-def operator_sum_to_quspin_spec(
-    op: Any,
+# ---------------------------------------------------------------------------
+# Bases, matrices and ground states
+# ---------------------------------------------------------------------------
+
+
+def _symmetry_blocks(
+    n_sites: int,
     *,
-    spinful: bool | None = None,
-    n_modes: int | None = None,
-    n_sites: int | None = None,
-    spin: float | None = None,
-    pauli: bool | None = None,
-    tol: float = 1e-14,
-) -> QuSpinOperatorSpec:
-    """Build a `QuSpinOperatorSpec` (metadata + QuSpin static list) without importing `quspin`."""
-    family = classify_operator(op)
-    if family == "fermion":
-        canon = canonicalize_fermion(
-            op, spinful=spinful, n_modes=n_modes, n_sites=n_sites, tol=tol
-        )
-        static = _fermion_canonical_to_static(canon, tol)
-        return QuSpinOperatorSpec(
-            kind="fermion",
-            n_sites=canon.n_sites,
-            n_modes=canon.n_modes,
-            spinful=canon.spinful,
-            spin=None,
-            pauli=False,
-            static=static,
-        )
-
-    canon_s = canonicalize_spin(op, n_sites=n_sites, spin=spin, pauli=pauli, tol=tol)
-    static, eff_pauli = _spin_canonical_to_static(canon_s, tol)
-    return QuSpinOperatorSpec(
-        kind="spin",
-        n_sites=canon_s.n_sites,
-        n_modes=canon_s.n_sites,
-        spinful=False,
-        spin=canon_s.spin,
-        pauli=eff_pauli,
-        static=static,
-    )
-
-
-def operator_sum_to_quspin_static(
-    op: Any,
-    *,
-    spinful: bool | None = None,
-    n_modes: int | None = None,
-    n_sites: int | None = None,
-    spin: float | None = None,
-    pauli: bool | None = None,
-    tol: float = 1e-14,
-) -> list[list[Any]]:
-    r"""Translate a gaussianx operator into a pure-Python QuSpin `static` list without importing `quspin`.
-
-    Supports `OperatorSum`, `OperatorWord`, `Hubbard`, `QuadraticFermion`,
-    `SpinHamiltonian`, `EffectiveHubbardHamiltonian` (when `peierls_omega == 0`),
-    and `Schwinger1D`.
-
-    For spinful fermions, gaussianx's down-then-up mode ordering is converted into
-    QuSpin's `up|dn` pipe syntax (`"+-|"`, `"|+-"`, `"n|n"`, `"+|+"`, `"-|+"`, ...)
-    with exact fermionic anticommutation signs matching `gaussianx.fock.to_dense`.
-    """
-    return operator_sum_to_quspin_spec(
-        op,
-        spinful=spinful,
-        n_modes=n_modes,
-        n_sites=n_sites,
-        spin=spin,
-        pauli=pauli,
-        tol=tol,
-    ).static
+    kblock: int | tuple[Any, int] | None = None,
+    pblock: int | tuple[Any, int] | None = None,
+    zblock: int | tuple[Any, int] | None = None,
+    blocks: Mapping[str, tuple[Any, int]] | None = None,
+) -> dict[str, tuple[np.ndarray, int]]:
+    """Return the map of the sites and the sector of every block, as QuSpin's general bases take them."""
+    sites = np.arange(n_sites)
+    found = dict(blocks or {})
+    chain = ("kblock", kblock, (sites + 1) % n_sites), ("pblock", pblock, sites[::-1]), ("zblock", zblock, -1 - sites)
+    for name, block, image in chain:
+        if isinstance(block, tuple):
+            found[name] = block
+        elif name == "kblock" and block is not None:
+            found[name] = image, block
+        elif block is not None:
+            if block not in (-1, 0, 1):
+                raise ValueError(f"{name} is 0 or 1 (even), -1 (odd) or a pair (site map, sector), got {block!r}.")
+            found[name] = image, int(block == -1)
+    for name, block in found.items():
+        if not (isinstance(block, tuple) and len(block) == 2):
+            raise ValueError(f"Symmetry block {name!r} must be a pair (site map, sector), got {block!r}.")
+    return {name: (np.asarray(image, dtype=np.int64), int(sector)) for name, (image, sector) in found.items()}
 
 
 def build_quspin_basis(
-    spec_or_op: Any = None,
+    op: Any = None,
     *,
     kind: str | None = None,
     n_sites: int | None = None,
-    n_modes: int | None = None,
     spinful: bool | None = None,
     n_particles: int | tuple[int, int] | None = None,
-    spin: float | None = None,
-    pauli: bool | None = None,
     Nup: int | None = None,
     double_occupancy: bool = True,
     kblock: int | tuple[Any, int] | None = None,
@@ -616,107 +311,63 @@ def build_quspin_basis(
     zblock: int | tuple[Any, int] | None = None,
     blocks: Mapping[str, tuple[Any, int]] | None = None,
 ) -> Any:
-    r"""Construct a QuSpin `spinful_fermion_basis_general`, `spinless_fermion_basis_general`, or `spin_basis_general`.
+    r"""Construct a QuSpin `spinful_fermion_basis_general`, `spinless_fermion_basis_general` or `spin_basis_general`.
 
-    Notes
-    -----
-    For spinful fermions, `n_particles=(n_dn, n_up)` follows gaussianx's canonical
-    down-then-up ordering (`NOTATION.md`) and is translated automatically to QuSpin's
-    `Nf=(n_up, n_dn)` convention.
+    Parameters
+    ----------
+    op : operator or QuSpinOperatorSpec, optional
+        The basis is that of the space on which `op` acts.
+    kind, n_sites, spinful
+        The space, if there is no `op`: `n_sites` sites with a `"fermion"` or a `"spin"` 1/2. By default fermions
+        are `spinful` if `n_particles` is a pair. With an operator, `n_sites` and `spinful` are the options of
+        `operator_sum_to_quspin_spec`.
+    n_particles : int or tuple[int, int], optional
+        Number of fermions, or the numbers $(N_\downarrow, N_\uparrow)$ in the order of `NOTATION.md`.
+        QuSpin's own `Nf` has the reverse order.
+    Nup : int, optional
+        Number of spins that point up, for spins 1/2.
+    double_occupancy : bool
+        Whether two fermions of opposite spin can share a site.
+    kblock, pblock, zblock, blocks
+        Symmetries, each a pair of a map of the sites and a sector; `blocks` holds further ones by name. An integer
+        stands for a symmetry of a chain: the translation by one site (`kblock`), the reflection (`pblock`) and
+        the exchange of spin up and down (`zblock`). The last two are 0 or 1 in the even sector and -1 in the odd one.
     """
     _, qs_basis, _ = _require_quspin()
-
-    if isinstance(spec_or_op, QuSpinOperatorSpec):
-        spec = spec_or_op
-    elif spec_or_op is not None:
-        spec = operator_sum_to_quspin_spec(
-            spec_or_op,
-            spinful=spinful,
-            n_modes=n_modes,
-            n_sites=n_sites,
-            spin=spin,
-            pauli=pauli,
-        )
-    else:
-        spec = None
-
-    eff_kind = spec.kind if spec is not None else kind
-    if eff_kind not in ("fermion", "spin"):
-        raise ValueError(f"Expected kind 'fermion' or 'spin', got {eff_kind!r}.")
-
-    if eff_kind == "fermion":
-        eff_spinful = (
-            spec.spinful
-            if spec is not None
-            else (True if isinstance(n_particles, tuple) else bool(spinful))
-        )
-        if spec is not None:
-            eff_sites = spec.n_sites
-        elif n_sites is not None:
-            eff_sites = int(n_sites)
-        elif n_modes is not None:
-            eff_sites = int(n_modes) // 2 if eff_spinful else int(n_modes)
+    if op is None:
+        if kind not in ("fermion", "spin") or n_sites is None:
+            raise ValueError(f"Pass an operator, or n_sites and kind='fermion' or 'spin', got {n_sites=} and {kind=}.")
+        if kind == "spin":
+            op = QuSpinOperatorSpec(kind, n_sites, [], spin=0.5, pauli=True)
         else:
-            raise ValueError("Specify spec_or_op, n_sites, or n_modes for fermionic QuSpin basis.")
-
-        sym_blocks = _normalize_quspin_blocks(
-            eff_sites, kblock=kblock, pblock=pblock, zblock=zblock, blocks=blocks
-        )
-        if eff_spinful:
-            if isinstance(n_particles, tuple):
-                if len(n_particles) != 2:
-                    raise ValueError(f"Expected 2-tuple (n_dn, n_up), got {n_particles!r}.")
-                # gaussianx (n_dn, n_up) -> QuSpin Nf=(N_up, N_dn)
-                nf_qs: Any = (int(n_particles[1]), int(n_particles[0]))
-            elif n_particles is not None:
-                # Fixed total K across both spins: QuSpin accepts list of (n_up, n_dn) pairs
-                k_tot = int(n_particles)
-                nf_qs = [
-                    (n_up, k_tot - n_up)
-                    for n_up in range(max(0, k_tot - eff_sites), min(eff_sites, k_tot) + 1)
-                ]
-            else:
-                nf_qs = None
-            return qs_basis.spinful_fermion_basis_general(
-                eff_sites,
-                Nf=nf_qs,
-                double_occupancy=double_occupancy,
-                block_order=list(sym_blocks),
-                **sym_blocks,
-            )
-
+            spinful = isinstance(n_particles, tuple) if spinful is None else spinful
+            op = QuSpinOperatorSpec(kind, n_sites, [], spinful=spinful)
+    elif not isinstance(op, QuSpinOperatorSpec):
+        op = operator_sum_to_quspin_spec(op, n_sites=n_sites, spinful=spinful)
+    if (Nup if op.kind == "fermion" else n_particles) is not None:
+        raise ValueError("n_particles is a number of fermions, and Nup a number of spins.")
+    N = op.n_sites
+    symmetries = _symmetry_blocks(N, kblock=kblock, pblock=pblock, zblock=zblock, blocks=blocks)
+    if op.kind == "spin":
+        spin = str(Fraction(op.spin))  # '1/2', '1', '3/2', ...
+        up = None if Nup is None else int(Nup)
+        return qs_basis.spin_basis_general(N, Nup=up, S=spin, pauli=op.pauli, **symmetries)
+    if not op.spinful:
         if isinstance(n_particles, tuple):
-            raise ValueError("Tuple n_particles=(n_dn, n_up) requires spinful=True.")
-        return qs_basis.spinless_fermion_basis_general(
-            eff_sites,
-            Nf=None if n_particles is None else int(n_particles),
-            **sym_blocks,
-        )
-
-    eff_sites = spec.n_sites if spec is not None else n_sites
-    if eff_sites is None:
-        raise ValueError("Specify spec_or_op or n_sites for spin QuSpin basis.")
-    eff_sites = int(eff_sites)
-    eff_spin = (spec.spin if spec is not None else 0.5) if spin is None else float(spin)
-    eff_pauli = (
-        (spec.pauli if spec is not None else (abs(eff_spin - 0.5) < 1e-9))
-        if pauli is None
-        else bool(pauli)
+            raise ValueError("A pair n_particles=(n_dn, n_up) needs fermions with spin.")
+        total = None if n_particles is None else int(n_particles)
+        return qs_basis.spinless_fermion_basis_general(N, Nf=total, **symmetries)
+    if n_particles is None:
+        numbers = None
+    elif isinstance(n_particles, tuple):
+        n_dn, n_up = map(int, n_particles)
+        numbers = n_up, n_dn
+    else:
+        total = int(n_particles)
+        numbers = [(n_up, total - n_up) for n_up in range(max(0, total - N), min(N, total) + 1)]
+    return qs_basis.spinful_fermion_basis_general(
+        N, Nf=numbers, double_occupancy=double_occupancy, block_order=list(symmetries), **symmetries
     )
-    if abs(eff_spin - 0.5) >= 1e-9:
-        eff_pauli = False
-
-    sym_blocks = _normalize_quspin_blocks(
-        eff_sites, kblock=kblock, pblock=pblock, zblock=zblock, blocks=blocks
-    )
-    kwargs: dict[str, Any] = {
-        "S": _format_quspin_spin(eff_spin),
-        "pauli": eff_pauli,
-        **sym_blocks,
-    }
-    if Nup is not None:
-        kwargs["Nup"] = int(Nup)
-    return qs_basis.spin_basis_general(eff_sites, **kwargs)
 
 
 def basis_occupations(basis: Any) -> np.ndarray:
@@ -726,6 +377,10 @@ def basis_occupations(basis: Any) -> np.ndarray:
     spinless fermion basis the columns are the sites. A spinful fermion basis has $2N$ columns
     in gaussianx order, all $\downarrow$ sites before all $\uparrow$ sites, although QuSpin
     stores the $\uparrow$ bits first. Each state integer has its first site in the highest bit.
+
+    QuSpin applies the creation operators of a state in the opposite order as `gaussianx.fock`. Its amplitude of
+    a state with $n$ spinless fermions therefore has the additional sign $(-1)^{n(n-1)/2}$, and with spin the
+    product of these signs for the numbers $N_\downarrow$ and $N_\uparrow$.
     """
     if int(basis.sps) != 2:
         raise ValueError(f"Expected two states per site, got {basis.sps}.")
@@ -744,95 +399,63 @@ def to_quspin_hamiltonian(
     spinful: bool | None = None,
     n_modes: int | None = None,
     n_sites: int | None = None,
-    n_particles: int | tuple[int, int] | None = None,
     spin: float | None = None,
     pauli: bool | None = None,
-    Nup: int | None = None,
-    double_occupancy: bool = True,
-    kblock: int | tuple[Any, int] | None = None,
-    pblock: int | tuple[Any, int] | None = None,
-    zblock: int | tuple[Any, int] | None = None,
-    blocks: Mapping[str, tuple[Any, int]] | None = None,
     dtype: Any = None,
     check_symm: bool = False,
     check_herm: bool = False,
     check_pcon: bool = False,
     tol: float = 1e-14,
+    **sector: Any,
 ) -> Any:
     r"""Convert a gaussianx operator into a QuSpin `hamiltonian` object.
 
-    With `dtype=None`, the matrix uses complex double precision for symmetry
-    blocks, complex coefficients or any term with an odd number of $S^y$
-    factors. Otherwise it uses real double precision.
+    `op` is a `QuSpinOperatorSpec`, or an operator that `operator_sum_to_quspin_spec` translates with the options
+    `spinful`, `n_modes`, `n_sites`, `spin`, `pauli` and `tol`. If no `basis` is given, `build_quspin_basis` makes it
+    from the other options `sector`, such as `n_particles` or `blocks`.
+
+    With `dtype=None`, the matrix uses complex double precision for symmetry blocks, complex coefficients
+    or any term with an odd number of $S^y$ factors. Otherwise it uses real double precision.
     """
     _, _, qs_operators = _require_quspin()
-    spec = (
-        op
-        if isinstance(op, QuSpinOperatorSpec)
-        else operator_sum_to_quspin_spec(
-            op,
-            spinful=spinful,
-            n_modes=n_modes,
-            n_sites=n_sites,
-            spin=spin,
-            pauli=pauli,
-            tol=tol,
+    if not isinstance(op, QuSpinOperatorSpec):
+        op = operator_sum_to_quspin_spec(
+            op, spinful=spinful, n_modes=n_modes, n_sites=n_sites, spin=spin, pauli=pauli, tol=tol
         )
-    )
     if basis is None:
-        basis = build_quspin_basis(
-            spec,
-            n_particles=n_particles,
-            Nup=Nup,
-            double_occupancy=double_occupancy,
-            kblock=kblock,
-            pblock=pblock,
-            zblock=zblock,
-            blocks=blocks,
-        )
+        basis = build_quspin_basis(op, **sector)
+    elif sector:
+        raise TypeError(f"The options {sorted(sector)} are for the construction of a basis, and `basis` is given.")
     if dtype is None:
-        dtype = np.complex128 if basis.blocks or _static_needs_complex(spec.static) else np.float64
-    return qs_operators.hamiltonian(
-        spec.static,
-        [],
-        basis=basis,
-        dtype=dtype,
-        check_symm=check_symm,
-        check_herm=check_herm,
-        check_pcon=check_pcon,
-    )
+        # A product with an odd number of S^y factors is imaginary in the z basis.
+        real = all(
+            opstr.count("y") % 2 == 0 and all(abs(np.imag(row[0])) <= 1e-15 for row in rows)
+            for opstr, rows in op.static
+        )
+        dtype = np.float64 if real and not basis.blocks else np.complex128
+    checks = {"check_symm": check_symm, "check_herm": check_herm, "check_pcon": check_pcon}
+    return qs_operators.hamiltonian(op.static, [], basis=basis, dtype=dtype, **checks)
 
 
 def quspin_ground_state(
     op: Any,
     *,
-    basis: Any = None,
     k: int = 1,
-    spinful: bool | None = None,
-    n_modes: int | None = None,
-    n_sites: int | None = None,
-    n_particles: int | tuple[int, int] | None = None,
-    spin: float | None = None,
-    pauli: bool | None = None,
-    Nup: int | None = None,
-    double_occupancy: bool = True,
-    kblock: int | tuple[Any, int] | None = None,
-    pblock: int | tuple[Any, int] | None = None,
-    zblock: int | tuple[Any, int] | None = None,
-    blocks: Mapping[str, tuple[Any, int]] | None = None,
     tol: float = 1e-10,
     maxiter: int = 1000,
     v0: Any = None,
     seed: int = 0,
     below: np.ndarray | None = None,
     dense_threshold: int = 64,
-    dtype: Any = None,
+    **options: Any,
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""Compute the lowest `k` eigenpairs of a gaussianx operator or of a matrix in a QuSpin basis.
 
     `op` is a gaussianx operator, a QuSpin `hamiltonian`, or a SciPy sparse matrix or
-    `LinearOperator`, such as `quantum_operator.tocsr(pars)`. Matrices of at most
-    `dense_threshold` states (or `k + 1`) are diagonalized densely, larger ones with
+    `LinearOperator`, such as `quantum_operator.tocsr(pars)`. A gaussianx operator is converted by
+    `to_quspin_hamiltonian` with the `options`, for example `n_particles` or `basis`.
+
+    Matrices of at most `dense_threshold` states (or `k + 1`) are diagonalized densely, larger ones with
     ARPACK `eigsh(k=k, which='SA')`, started from a normal vector drawn with `seed`, or
     from `v0`. The iteration keeps the symmetry of `v0`: from the ground state at other
     parameters it can return an excited state if the new ground state has another symmetry.
@@ -857,28 +480,12 @@ def quspin_ground_state(
     if k_int < 1 or (below is not None and k_int != 1):
         raise ValueError(f"k must be >= 1, and 1 with `below`, got {k}.")
 
-    if isinstance(op, qs_operators.hamiltonian):
-        H = op.tocsr()
-    elif issparse(op) or isinstance(op, LinearOperator):
-        H = op
+    if isinstance(op, qs_operators.hamiltonian) or issparse(op) or isinstance(op, LinearOperator):
+        if options:
+            raise TypeError(f"The options {sorted(options)} apply to gaussianx operators, not to a matrix.")
+        H = op.tocsr() if isinstance(op, qs_operators.hamiltonian) else op
     else:
-        H = to_quspin_hamiltonian(
-            op,
-            basis=basis,
-            spinful=spinful,
-            n_modes=n_modes,
-            n_sites=n_sites,
-            n_particles=n_particles,
-            spin=spin,
-            pauli=pauli,
-            Nup=Nup,
-            double_occupancy=double_occupancy,
-            kblock=kblock,
-            pblock=pblock,
-            zblock=zblock,
-            blocks=blocks,
-            dtype=dtype,
-        ).tocsr()
+        H = to_quspin_hamiltonian(op, **options).tocsr()
 
     dim = int(H.shape[0])
     below = np.empty((dim, 0)) if below is None else np.reshape(below, (dim, -1))
@@ -985,7 +592,6 @@ class _SectorOperators:
             self.basis = build_quspin_basis(
                 kind="fermion",
                 n_sites=n_sites,
-                spinful=True,
                 n_particles=(n_dn, n_up),
                 blocks={f"g{i}": block for i, block in enumerate(sector.blocks)} or None,
             )
@@ -1569,7 +1175,6 @@ __all__ = [
     "basis_occupations",
     "build_quspin_basis",
     "operator_sum_to_quspin_spec",
-    "operator_sum_to_quspin_static",
     "quspin_eta_squared",
     "quspin_ground_state",
     "to_quspin_hamiltonian",

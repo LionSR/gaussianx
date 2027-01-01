@@ -18,7 +18,6 @@ from gaussianx.lattice import space_group_perms, translation_perms
 from gaussianx.minimizers import (
     BoutinBauer,
     minimize_gaussian_sum,
-    minimize_projected_gaussian_sum,
     perturb_sites,
     spin_flip_pair,
 )
@@ -455,7 +454,7 @@ def test_boutin_bauer_uniform_boson():
 
 
 # ---------------------------------------------------------------------------
-# 4. Symmetry Permutation Helpers & minimize_projected_gaussian_sum vs ED
+# 4. Symmetry permutations and projected sums against exact diagonalization
 # ---------------------------------------------------------------------------
 
 
@@ -541,10 +540,10 @@ def test_symmetry_projected_minimization_reaches_the_hubbard_2x2_ground_state():
         )
 
         sol_bb_b1 = jax.jit(
-            lambda st: minimize_projected_gaussian_sum(
+            lambda st: minimize_gaussian_sum(
                 H_hub,
                 st,
-                perms_sg,
+                perms=perms_sg,
                 weights=w_b1,
                 spin_flip=True,
                 strategy="boutin_bauer",

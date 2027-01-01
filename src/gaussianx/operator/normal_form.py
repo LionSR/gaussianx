@@ -37,9 +37,6 @@ _FERMION_KINDS = frozenset(
 
 _SPIN_KINDS = frozenset({"local_product"})
 
-PAULI_X, PAULI_Y, PAULI_Z = su2.spin_matrices_np(0.5, pauli=True)[:3]
-_EYE2 = np.eye(2, dtype=np.complex128)
-
 
 def to_scalar(val: Any, *, imag_tol: float = 1e-15) -> float | complex:
     """Convert a 0-d NumPy/JAX/Python number to a clean Python `float` or `complex`."""
@@ -133,17 +130,18 @@ class FermionCanonical:
 
 @dataclass(frozen=True)
 class SpinCanonical:
-    """Canonical spin operator representation."""
+    """Spin operator as a constant and a sum of products of matrices that act on single sites.
+
+    Each entry `(sites, matrices, coefficient)` of `factor_terms` is such a product, with one matrix per site in
+    highest-weight-first order. An adapter that has names for the components of the spin writes them as
+    Pauli matrices if `pauli` is true.
+    """
 
     n_sites: int
     spin: float
     pauli: bool
     constant: float | complex
-    # Per-site factors of local_product words
-    factor_terms: tuple[tuple[tuple[int, ...], tuple[np.ndarray, ...], float | complex], ...] | None = None
-    # Optional direct SpinHamiltonian couplings (already symmetrized, zero diagonal in J)
-    h_field: np.ndarray | None = None
-    j_coupling: np.ndarray | None = None
+    factor_terms: tuple[tuple[tuple[int, ...], tuple[np.ndarray, ...], float | complex], ...]
 
 
 def classify_operator(op: Any) -> str:
@@ -517,25 +515,19 @@ def canonicalize_fermion(
             f"Unsupported fermionic OperatorWord kind {kind!r} in an adapter."
         )
 
-    const_clean = 0.0 if abs(constant) <= tol else to_scalar(constant)
+    def rows(table: dict[Any, complex]) -> tuple:
+        return tuple((*modes, to_scalar(value)) for modes, value in sorted(table.items()))
+
     return FermionCanonical(
         n_modes=eff_modes,
         spinful=is_spinful,
-        constant=const_clean,
-        one_body=tuple((i, j, to_scalar(v)) for (i, j), v in sorted(one_body.items())),
-        pair_create=tuple((i, j, to_scalar(v)) for (i, j), v in sorted(pair_create.items())),
-        pair_annihilate=tuple(
-            (i, j, to_scalar(v)) for (i, j), v in sorted(pair_annihilate.items())
-        ),
-        density_density=tuple(
-            (i, j, to_scalar(v)) for (i, j), v in sorted(density_density.items())
-        ),
-        bilinear_products=tuple(
-            (a, b, c, d, to_scalar(v)) for (a, b, c, d), v in sorted(bilinear_products.items())
-        ),
-        two_body_normal=tuple(
-            (a, b, c, d, to_scalar(v)) for (a, b, c, d), v in sorted(two_body_normal.items())
-        ),
+        constant=0.0 if abs(constant) <= tol else to_scalar(constant),
+        one_body=rows(one_body),
+        pair_create=rows(pair_create),
+        pair_annihilate=rows(pair_annihilate),
+        density_density=rows(density_density),
+        bilinear_products=rows(bilinear_products),
+        two_body_normal=rows(two_body_normal),
     )
 
 
@@ -549,31 +541,22 @@ def canonicalize_spin(
 ) -> SpinCanonical:
     """Reduce `SpinHamiltonian` or spin `OperatorSum` / `OperatorWord` to `SpinCanonical`."""
     if isinstance(op, SpinHamiltonian):
-        h_arr = np.asarray(op.h, dtype=np.complex128)
-        J_arr = np.asarray(op.J, dtype=np.complex128)
-        N = int(h_arr.shape[0])
-        if J_arr.shape != (N, N, 3, 3) or h_arr.shape != (N, 3):
-            raise ValueError(f"Invalid SpinHamiltonian shapes J={J_arr.shape}, h={h_arr.shape}.")
+        h, J = np.asarray(op.h, dtype=np.complex128), np.asarray(op.J, dtype=np.complex128)
+        N = len(h)
+        if J.shape != (N, N, 3, 3) or h.shape != (N, 3):
+            raise ValueError(f"Invalid SpinHamiltonian shapes J={J.shape}, h={h.shape}.")
         if n_sites is not None and int(n_sites) != N:
             raise ValueError(f"SpinHamiltonian has {N} sites, got n_sites={n_sites}.")
         eff_spin = 0.5 if spin is None else float(spin)
-        eff_pauli = op.pauli if pauli is None else bool(pauli)
-        # Scale factor if requested pauli differs from op.pauli
-        # Physical operator is O_phys^a = (2 if op.pauli else 1) S^a.
-        J_sym = 0.5 * (J_arr + np.swapaxes(np.swapaxes(J_arr, 0, 1), 2, 3))
-        J_sym = J_sym.copy()
-        for i in range(N):
-            J_sym[i, i, :, :] = 0.0
-        # Store couplings rescaled to `eff_pauli` normalization for QuSpin
-        scale_ratio = (2.0 if op.pauli else 1.0) / (2.0 if eff_pauli else 1.0)
-        return SpinCanonical(
-            n_sites=N,
-            spin=eff_spin,
-            pauli=eff_pauli,
-            constant=0.0,
-            h_field=h_arr * scale_ratio,
-            j_coupling=J_sym * (scale_ratio * scale_ratio),
-        )
+        S = local_spin_matrices(eff_spin, pauli=op.pauli)
+        J = 0.5 * (J + J.transpose(1, 0, 3, 2))
+        terms = [((i,), (S[a],), to_scalar(-h[i, a])) for i, a in np.argwhere(abs(h) > tol).tolist()]
+        terms += [
+            ((i, j), (S[a], S[b]), to_scalar(-J[i, j, a, b]))
+            for i, j, a, b in np.argwhere(abs(J) > tol).tolist()
+            if i < j
+        ]
+        return SpinCanonical(N, eff_spin, op.pauli if pauli is None else bool(pauli), 0.0, tuple(terms))
 
     if not isinstance(op, (OperatorSum, OperatorWord)):
         raise TypeError(f"Expected spin operator, got {type(op).__name__}.")
@@ -653,6 +636,4 @@ def canonicalize_spin(
         pauli=eff_pauli,
         constant=const_clean,
         factor_terms=tuple(factor_terms_list),
-        h_field=None,
-        j_coupling=None,
     )
