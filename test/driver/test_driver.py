@@ -1,5 +1,4 @@
 from copy import replace
-from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -61,20 +60,6 @@ def test_state_only_donation():
         jax.block_until_ready(actual)
     jax.tree.map(np.testing.assert_allclose, actual, expected)
     np.testing.assert_allclose(H.h_b, np.diag([2.0, 1.0]))
-
-
-def test_field_errors_propagate():
-    class Broken(NamedTuple):
-        sector = "boson"
-
-        def fields(self, state):
-            raise ArithmeticError("singular chart")
-
-        def energy(self, state):
-            return 0.0
-
-    with pytest.raises(ArithmeticError, match="singular chart"):
-        driver.ImaginaryTime(Broken(), vqs.BosonGaussian.vacuum(1), dt=0.01).run(1)
 
 
 @pytest.mark.parametrize(

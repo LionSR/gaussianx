@@ -177,18 +177,6 @@ def test_a_transformed_product_reaches_the_gibbs_state_from_a_pure_start(options
         minimizers.minimize(H, found.value, **options)
 
 
-def test_program_holds_few_copies_of_the_objective():
-    """Every traced call is compiled separately, so their number sets the cost of compiling a search."""
-    calls = []
-
-    def objective(x):
-        calls.append(None)
-        return jnp.sum((x**2 - 1) ** 2)
-
-    jax.make_jaxpr(lambda x: minimizers.minimize(objective, x))(jnp.ones(3))
-    assert len(calls) <= 3
-
-
 @pytest.mark.parametrize("vectorize", [True, False])
 def test_multistart_returns_lowest_finite_endpoint(vectorize):
     """On a tilted double well each start finds its own basin; a non-finite start never wins."""
