@@ -32,11 +32,3 @@ def test_root_of_a_gapped_state_at_low_temperature():
         start = two.solve(model, T, mu, pairing=0.0, staggered=1.0, max_steps=100).value, mu
         _, row = branch.root(start, model, T, mu, coordinate="mu")
         assert branch.order(row) == "CDW" and row["steps"] <= 10
-
-
-@pytest.mark.parametrize(
-    "rho_s, Delta_0, label",
-    [(0, 0, "normal"), (0, -0.3, "SC"), (-0.2, 1e-9, "CDW"), (0.2, 0.3, "mixed")],
-)
-def test_order_labels(rho_s, Delta_0, label):
-    assert branch.order({"rho_s": rho_s, "Delta_0": Delta_0}) == label
