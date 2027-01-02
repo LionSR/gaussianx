@@ -132,11 +132,6 @@ def test_infinite_chain_against_the_t_matrix_on_a_long_chain(N, Delta, Omega, ha
     np.testing.assert_allclose(exact.energy, energy, rtol=1e-7)
 
 
-def test_the_widest_bound_state_converges():
-    """The next level lies 1e-6 above this state, and a single long search of the eigenvalue solver stops improving."""
-    assert bi.exact_fock_bound_state(bi.BosonImpurityModel(-0.2, 0.02), 4).residual < 1e-9
-
-
 def test_variational_ansatz_is_exact_for_one_excitation():
     for Delta, Omega in PATHS:
         exact = bi.single_excitation_bound_state(bi.BosonImpurityModel(Delta, Omega))

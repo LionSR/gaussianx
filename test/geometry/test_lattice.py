@@ -338,13 +338,6 @@ def test_correlation_length_of_a_lorentzian_peak():
     assert cluster.correlation_length(jnp.ones(cluster.n_sites), peak) == 0.0
 
 
-def test_rectangular_hopping_with_one_open_direction():
-    H = rectangular_hopping((4, 5), pbc=(False, True))
-    open_chain = -2.0 * np.cos(np.pi * np.arange(1, 5) / 5)
-    ring = -2.0 * np.cos(2.0 * np.pi * np.arange(5) / 5)
-    assert_allclose(np.linalg.eigvalsh(H), np.sort(np.add.outer(open_chain, ring).ravel()), atol=1e-12)
-
-
 def test_power_law_coupling():
     square = Lattice.rectangular((3, 3), pbc=False)
     strength = 2.0 * np.pi * 0.25

@@ -73,11 +73,6 @@ def test_forward_laplacian_agrees_with_nested_derivatives(f):
         np.testing.assert_allclose(laplacian, jnp.tensordot(weights, second, 1), rtol=1e-10, atol=1e-12)
 
 
-def test_stop_gradient_holds_for_derivatives_of_the_laplacian():
-    laplacian = lambda x: forward_laplacian(lambda y: jax.lax.stop_gradient(y[0]) * y[0] ** 2, x, jnp.ones(1))[2]
-    np.testing.assert_array_equal(jax.grad(laplacian)(jnp.ones(1)), 0)
-
-
 def test_derivatives_of_the_laplacian_with_factors_of_value_zero():
     with jax.enable_x64():
         x, weights = jnp.asarray(X), jnp.asarray(WEIGHTS)

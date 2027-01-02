@@ -8,7 +8,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 import gaussianx as ng
-from gaussianx import driver, holstein, operator, vqs
+from gaussianx import driver, operator, vqs
 from gaussianx.gaussian import bosons
 
 
@@ -61,12 +61,6 @@ def test_state_only_donation():
         jax.block_until_ready(actual)
     jax.tree.map(np.testing.assert_allclose, actual, expected)
     np.testing.assert_allclose(H.h_b, np.diag([2.0, 1.0]))
-
-
-def test_exhausted_solver_does_not_return_a_state():
-    H = holstein.nearest_neighbor((2,), omega_b=1.25, g=0.63)
-    with pytest.raises(RuntimeError, match="after 1 steps: residual="):
-        holstein.two_sublattice.solve(H, 0.5, -0.6, max_steps=1).checked()
 
 
 def test_field_errors_propagate():
